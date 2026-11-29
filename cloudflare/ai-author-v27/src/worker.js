@@ -1085,7 +1085,7 @@ async function reviewStage5Body(env,{body,panelId,title,action,signal}){
   const edited=typeof reviewed.body==="string"?stripGeneratedStage5Closing(reviewed.body.trim()):"";
   if(!edited||edited.length>18000||!Array.isArray(reviewed.notes)||
      /^(?:Относно\s*:|ДО\s*$|Възложител\s*:|Адрес\s*:|Бележки\s+за\s+експерта\b)/imu.test(edited))return unavailable;
-  const references=text=>[...new Set(text.match(/\b\d{4,}\b|\b\d+\.\d+\.\d+\b/gu)||[])].sort().join("|");
+  const references=text=>[...new Set(text.match(/\b\d+\.\d+\.\d+\b|\b\d{4,}\b/gu)||[])].sort().join("|");
   if(references(edited)!==references(body))return unavailable;
   return {body:edited,notes:reviewed.notes.filter(note=>typeof note==="string"&&note.trim()).slice(0,8)};
  }catch{return unavailable;}
