@@ -41,3 +41,13 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes wrangler@4 versions upload --config kt134-auto/wrangler.eg-staging.toml --preview-alias editorial-e5 --keep-vars
+      - name: Upload inactive protected entry and verify both preview URLs
+        run: |
+          set -euo pipefail
+          (cd kt134-auto && npx --yes wrangler@4 versions upload --config wrangler.auth-bridge.toml --preview-alias editorial-e5 --keep-vars)
+          eg=https://editorial-e5-tpu-plovdiv-kt134-eg-test.emilgergov.workers.dev
+          entry=https://editorial-e5-tpu-plovdiv-kt134-test.emilgergov.workers.dev
+          curl -fsS --retry 4 "$eg/health" | jq -e '.apiKeyConfigured and .aiGenerationEnabled'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$eg/kt134/editorial-review-preview")" = 401
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$entry/kt134/editorial-review")" = 303
+          curl -fsS --retry 4 "$entry/auth/login" -o /dev/null
