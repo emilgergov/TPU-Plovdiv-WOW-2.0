@@ -1480,6 +1480,25 @@ export default {
  async fetch(request,env) {
   const url=new URL(request.url);
   const origin=request.headers.get("Origin")||"";
+  if(url.pathname==="/kt134/editorial-review-preview"){
+   const token=request.headers.get("Authorization");
+   const allowed=[env.AI_AUTHOR_PASSWORD_V27,env.AI_AUTHOR_ACCESS_TOKEN].some(key=>key&&token==="Bearer "+key);
+   if(!allowed)return reply({error:"Unauthorized"},401);
+   if(request.method!=="POST")return reply({error:"Method not allowed"},405);
+   if(!env.OPENAI_API_KEY)return reply({error:"Service unavailable"},503);
+   let input;
+   try{
+    const raw=await request.text();
+    if(raw.length>24000)return reply({error:"Payload too large"},413);
+    input=JSON.parse(raw);
+   }catch{return reply({error:"Invalid request"},400);}
+   const panel=KT109_ROUTE_BY_ID.get(input?.panelId);
+   const body=typeof input?.body==="string"?input.body.trim():"";
+   if(!panel||body.length<45||body.length>18000)return reply({error:"Invalid draft"},422);
+   const edited=await reviewStage5Body(env,{body,panelId:input.panelId,title:panel.title,
+    action:"Запази действието, изложено в готовия проект."});
+   return reply(edited);
+  }
   if(url.pathname==="/kt134/stage1-leading")return createKt134Stage1LeadingHandler()(request,env);
   if(request.method==="OPTIONS" && (url.pathname==="/author"||url.pathname==="/subject-improve"||url.pathname==="/scope-improve"||(url.pathname==="/stage4-proposal"||url.pathname==="/stage5-document"||url.pathname==="/stage4-expert-decision"))) {
    if(origin!==ALLOWED_ORIGIN) return new Response(null,{status:403});
