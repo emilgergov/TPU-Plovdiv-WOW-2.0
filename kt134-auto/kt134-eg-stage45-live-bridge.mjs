@@ -153,7 +153,8 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
     return {caseId,revision,status:'draft',expertApproved:false,
        panelId:reviewerDecision.panelId,
        documentTitle:result.reviewerProposalOnly===true?result.documentTitle:stage5Request.documentTitle,
-       content:result.draft};
+       content:result.draft,editorialNotes:Array.isArray(result.editorialFlags)
+        ?result.editorialFlags.filter(note=>typeof note==='string'):[]};
   }
  });
 }
