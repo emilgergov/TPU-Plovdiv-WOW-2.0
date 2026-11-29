@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/kt134-stage5-editorial-version.yml'
       - 'cloudflare/ai-author-v27/src/worker.js'
+      - 'kt134-auto/kt134-kt125-bridge-staging-worker.mjs'
       - 'vt03/kt80/integration/kt119-institutional-word.mjs'
       - 'kt134-auto/kt134-native-gis-evidence*.mjs'
       - 'kt134-auto/kt134-complete-dossier-stage4*.mjs'
@@ -51,3 +52,4 @@ jobs:
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$eg/kt134/editorial-review-preview")" = 401
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$entry/kt134/editorial-review")" = 303
           curl -fsS --retry 4 "$entry/auth/login" -o /dev/null
+          curl -sS "$entry/kt134/editorial-health" | jq -e '.ready == true'
