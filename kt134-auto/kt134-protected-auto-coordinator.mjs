@@ -136,7 +136,8 @@ export function createProtectedAutomaticCoordinator(adapters) {
        content:author.content,documentTitle:author.documentTitle}),
      reviewer:review,intermediateDecision:intermediate,
      stage5:Object.freeze({panelId:stage5.panelId,documentTitle:stage5.documentTitle,
-       content:stage5.content}),docx:word,expertApproved:false,
+       content:stage5.content,...(stage5.editorialNotes?.length?{editorialNotes:stage5.editorialNotes}:{})}),
+     docx:word,expertApproved:false,
      requiresExpertConfirmation:true,finalDecision:null});
   }
  });
