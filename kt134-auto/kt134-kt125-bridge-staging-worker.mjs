@@ -1,3 +1,8 @@
+import {createKt134NativeCaseAuthorization} from './kt134-native-case-authorization.mjs';
+import {createKt134OfficialWordBuilder} from './kt134-official-word-builder.mjs';
+import {encodeKt134Docx} from './kt134-docx-transport.mjs';
+const editorialPage="<!doctype html><html lang=\"bg\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Редакция на готов проект</title><style>body{max-width:60rem;margin:2rem auto;padding:0 1rem;font:16px system-ui;background:#102d21;color:#f4e8ce}label{display:block;margin:1rem 0}textarea,input,select,button{font:inherit;padding:.5rem}textarea{box-sizing:border-box;width:100%}pre{white-space:pre-wrap}</style><h1>Редакция на готов проект</h1><p><a style=\"color:#efcc81\" href=\"/auth/login\">Вход за експерти</a></p><form><label>Преписка <input name=\"caseId\" required></label><label>Панел <select name=\"panelId\"><option value=\"2\">№02 · Писмо за допълнителна информация</option><option value=\"17\">№17 · Отговор по жалба</option></select></label><label>Готов проект, започващ с „Относно:“ <textarea name=\"draft\" rows=\"16\" maxlength=\"18000\" required></textarea></label><button>Редактирай и подготви Word</button></form><p role=\"status\"></p><a hidden download=\"EG-E5-редактиран-проект.docx\" style=\"color:#efcc81\">Изтегли Word</a><pre></pre><script>\nconst form=document.querySelector('form'),status=document.querySelector('[role=status]'),link=document.querySelector('[download]'),notes=document.querySelector('pre');\nform.caseId.value=new URL(location.href).searchParams.get('caseId')||'';\nform.addEventListener('submit',async event=>{\n event.preventDefault();form.querySelector('button').disabled=true;status.textContent='Редактиране…';notes.textContent='';\n if(!link.hidden)URL.revokeObjectURL(link.href);link.hidden=true;\n try{\n  const response=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(form)))});\n  const data=await response.json();if(!response.ok)throw Error(data.error||'Неуспешна заявка');\n  const bytes=Uint8Array.from(atob(data.docxBase64),c=>c.charCodeAt(0));\n  link.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}));link.hidden=false;\n  status.textContent='Word е готов за експертен преглед.';\n  notes.textContent=data.notes.length?'Бележки за експерта'+String.fromCharCode(10)+data.notes.join(String.fromCharCode(10)):'';\n }catch(error){status.textContent=error.message}finally{form.querySelector('button').disabled=false}\n});\n</script></html>";
+const editorialTitles={2:'Писмо за допълнителна информация',17:'Отговор по жалба'};
 import {cinematicAccountBackdrop, panorama} from './kt134-cinematic-account.mjs';
 import cinematicPortalUI from './KT134_CINEMATIC_PORTAL_PREVIEW.html';
 /**
@@ -96,6 +101,42 @@ export default {
       code==='KT125_CASE_ACCESS_DENIED'||code==='KT125_CASE_WRITE_DENIED'?403:
       code==='KT126_STAGE1_REVISION_CONFLICT'?409:422);
    }
+  }
+  if(path==='/kt134/editorial-review'){
+   if(!request.headers.get('cookie'))return request.method==='GET'
+    ?Response.redirect(new URL('/auth/login',request.url),303):json({error:'Влезте с експертски профил.'},401);
+   if(request.method==='GET')return new Response(editorialPage,{headers:{
+    'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY'}});
+   if(request.method!=='POST')return json({error:'Method not allowed'},405);
+   if(request.headers.get('origin')!==url.origin)return json({error:'Origin rejected'},403);
+   if(!nativeFetch||!env.KT134_EG_ACCESS_TOKEN)return json({error:'ЕГ услугата не е настроена.'},503);
+   try{
+    const raw=await request.text();if(raw.length>22000)return json({error:'Проектът е твърде дълъг.'},413);
+    const data=JSON.parse(raw);
+    const caseId=typeof data.caseId==='string'?data.caseId.trim():'';
+    const panelId=Number(data.panelId);
+    const title=editorialTitles[panelId];
+    const draft=typeof data.draft==='string'?data.draft.trim():'';
+    const lines=draft.split(/\r?\n/u),subject=lines.shift(),body=lines.join('\n').trim();
+    if(!title||!/^[\da-f-]{36}$/i.test(caseId)||!subject?.startsWith('Относно:')||body.length<45||draft.length>18000)
+     return json({error:'Проверете номера на преписката, панела и текста на проекта.'},400);
+    const read=createKt134NativeCaseReader({nativeFetch});
+    const saved=(await read({request,caseId})).state;
+    const record=saved.record||saved.item||saved.registry||saved.case;
+    const certify=createKt134NativeCaseAuthorization({nativeRpc:env.KT125_IDENTITY_RPC});
+    await certify({request,caseId,revision:record?.revision??saved.revision});
+    const result=await fetch('https://editorial-e5-tpu-plovdiv-kt134-eg-test.emilgergov.workers.dev/kt134/editorial-review-preview',{
+     method:'POST',redirect:'error',headers:{Authorization:'Bearer '+env.KT134_EG_ACCESS_TOKEN,'Content-Type':'application/json'},
+     body:JSON.stringify({panelId,body})
+    });
+    if(!result.ok)return json({error:'Редакционната услуга е недостъпна.'},502);
+    const reviewed=await result.json();
+    if(typeof reviewed.body!=='string'||!Array.isArray(reviewed.notes))return json({error:'Невалиден редакционен отговор.'},502);
+    const word=await createKt134OfficialWordBuilder()({
+     status:'draft',expertApproved:false,panelId,documentTitle:title,content:subject+'\n\n'+reviewed.body
+    });
+    return json({docxBase64:encodeKt134Docx(word),notes:reviewed.notes});
+   }catch{return json({error:'Преписката не е достъпна или редакцията не завърши.'},422)}
   }
   if(path==='/kt134/automatic/draft'||path==='/kt134/automatic/draft-events'){
    if(!nativeFetch)return json({error:'KT125_NATIVE_NOT_CONFIGURED'},503);
