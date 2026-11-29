@@ -102,6 +102,15 @@ export default {
       code==='KT126_STAGE1_REVISION_CONFLICT'?409:422);
    }
   }
+  if(path==='/kt134/editorial-health'&&request.method==='GET'){
+   if(!env.KT134_EG_ACCESS_TOKEN)return json({ready:false,reason:'EG_BINDING_MISSING'},503);
+   try{
+    const response=await fetch('https://editorial-e5-tpu-plovdiv-kt134-eg-test.emilgergov.workers.dev/kt134/editorial-review-preview',{
+     redirect:'error',headers:{Authorization:'Bearer '+env.KT134_EG_ACCESS_TOKEN}
+    });
+    return json({ready:response.status===405,upstreamStatus:response.status},response.status===405?200:503);
+   }catch{return json({ready:false,reason:'EG_PREVIEW_UNREACHABLE'},503)}
+  }
   if(path==='/kt134/editorial-review'){
    if(!request.headers.get('cookie'))return request.method==='GET'
     ?Response.redirect(new URL('/auth/login',request.url),303):json({error:'Влезте с експертски профил.'},401);
@@ -110,6 +119,7 @@ export default {
    if(request.method!=='POST')return json({error:'Method not allowed'},405);
    if(request.headers.get('origin')!==url.origin)return json({error:'Origin rejected'},403);
    if(!nativeFetch||!env.KT134_EG_ACCESS_TOKEN)return json({error:'ЕГ услугата не е настроена.'},503);
+   let step='INPUT';
    try{
     const raw=await request.text();if(raw.length>22000)return json({error:'Проектът е твърде дълъг.'},413);
     const data=JSON.parse(raw);
@@ -121,10 +131,13 @@ export default {
     if(!title||!/^[\da-f-]{36}$/i.test(caseId)||!subject?.startsWith('Относно:')||body.length<45||draft.length>18000)
      return json({error:'Проверете номера на преписката, панела и текста на проекта.'},400);
     const read=createKt134NativeCaseReader({nativeFetch});
+    step='CASE_READ';
     const saved=(await read({request,caseId})).state;
     const record=saved.record||saved.item||saved.registry||saved.case;
     const certify=createKt134NativeCaseAuthorization({nativeRpc:env.KT125_IDENTITY_RPC});
+    step='CASE_ACCESS';
     await certify({request,caseId,revision:record?.revision??saved.revision});
+    step='EG_REVIEW';
     const result=await fetch('https://editorial-e5-tpu-plovdiv-kt134-eg-test.emilgergov.workers.dev/kt134/editorial-review-preview',{
      method:'POST',redirect:'error',headers:{Authorization:'Bearer '+env.KT134_EG_ACCESS_TOKEN,'Content-Type':'application/json'},
      body:JSON.stringify({panelId,body})
@@ -132,11 +145,15 @@ export default {
     if(!result.ok)return json({error:'Редакционната услуга е недостъпна.'},502);
     const reviewed=await result.json();
     if(typeof reviewed.body!=='string'||!Array.isArray(reviewed.notes))return json({error:'Невалиден редакционен отговор.'},502);
+    step='WORD';
     const word=await createKt134OfficialWordBuilder()({
      status:'draft',expertApproved:false,panelId,documentTitle:title,content:subject+'\n\n'+reviewed.body
     });
     return json({docxBase64:encodeKt134Docx(word),notes:reviewed.notes});
-   }catch{return json({error:'Преписката не е достъпна или редакцията не завърши.'},422)}
+   }catch(error){
+    const code=/^(?:KT125|KT126|KT134)_[A-Z0-9_]+$/.test(error?.code||'')?error.code:step;
+    return json({error:'Заявката спря на стъпка '+code+'.'},422);
+   }
   }
   if(path==='/kt134/automatic/draft'||path==='/kt134/automatic/draft-events'){
    if(!nativeFetch)return json({error:'KT125_NATIVE_NOT_CONFIGURED'},503);
