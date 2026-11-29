@@ -757,6 +757,9 @@ el('start').addEventListener('click',async()=>{
   el('review').textContent=data.intermediateDecision?.reasoning||'—';
   el('doc-title').textContent=data.stage5.documentTitle||'Проект';
   el('draft').textContent=data.stage5.content||'—';
+  if(data.stage5.editorialNotes?.length){
+   el('review').textContent+='\n\nБележки за експерта\n'+data.stage5.editorialNotes.join('\n');
+  }
   render(5);el('kt134-elapsed').textContent='Завършено';el('subtitle').textContent='Готов проект · очаква окончателно решение на експерта';
   el('output').classList.add('visible');el('download').disabled=false;
  }catch(e){document.querySelector('.kt134-progress-track').classList.remove('waiting');problem(e.message||'Неуспешно изпълнение');el('start').disabled=false}
