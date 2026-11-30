@@ -73,7 +73,10 @@ function init(){
  root.KT80DashboardOpenStage=stage;
  root.KT80DashboardHome=home;
  root.KT80DashboardOpenCandidate=route;
- viewMode('home','');
+ const requestedPanel = /^#panel-(\d{2})$/.exec(root.location.hash);
+ const requestedRoute = requestedPanel && routes.find(route => route.id === Number(requestedPanel[1]));
+ if(requestedRoute) route(requestedRoute);
+ else viewMode('home','');
  if($('kt80DashboardCount'))$('kt80DashboardCount').textContent='5 основни етапа + '+routes.length+' специализирани кандидата';
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
