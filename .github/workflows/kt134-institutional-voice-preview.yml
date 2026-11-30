@@ -6,6 +6,8 @@ on:
       - '.github/workflows/kt134-institutional-voice-preview.yml'
       - 'cloudflare/ai-author-v27/src/worker.js'
       - 'vt03/kt80/integration/kt119-institutional-word.mjs'
+      - 'kt134-auto/KT134_CINEMATIC_DASHBOARD_PREVIEW.html'
+      - 'kt134-auto/KT134_EMBEDDED_DASHBOARD.html'
       - 'kt134-auto/kt134-native-gis-evidence*.mjs'
       - 'kt134-auto/kt134-complete-dossier-stage4*.mjs'
 permissions:
@@ -38,9 +40,13 @@ jobs:
           npx --yes wrangler@4 deploy --config kt134-auto/wrangler.eg-staging.toml --dry-run --outdir /tmp/eg-test
           npx --yes wrangler@4 deploy --config kt134-auto/wrangler.auth-bridge.toml --dry-run --outdir /tmp/bridge-test
       - name: Deploy the existing test Workers with their configured credentials
+        env:
+          DASHBOARD_ONLY: ${{ startsWith(github.event.head_commit.message, 'Publish KT134 dashboard navigation') }}
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 deploy --config kt134-auto/wrangler.eg-staging.toml --keep-vars
+          if [ "$DASHBOARD_ONLY" != true ]; then
+            npx --yes wrangler@4 deploy --config kt134-auto/wrangler.eg-staging.toml --keep-vars
+          fi
           (cd kt134-auto && npx --yes wrangler@4 deploy --config wrangler.auth-bridge.toml --keep-vars)
           curl -fsS --retry 4 https://tpu-plovdiv-kt134-eg-test.emilgergov.workers.dev/health | node -e 'let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>{const h=JSON.parse(s);if(!h.aiGenerationEnabled||!h.apiKeyConfigured)process.exit(1);})'
           curl -fsS --retry 4 https://tpu-plovdiv-kt134-test.emilgergov.workers.dev/kt134/portal-preview >/dev/null
