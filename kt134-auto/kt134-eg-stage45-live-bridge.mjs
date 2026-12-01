@@ -156,7 +156,10 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
     };
     if(!stage5Request.documentTitle)invalid('EG_STAGE5_NO_DOCUMENT_TITLE');
     let result;
-    try{
+    if(stage5Request.caseContext.originalReviews?.length){
+      if(byteSize(stage5Request)>1_000_000)invalid('EG_STAGE5_PAYLOAD_TOO_LARGE');
+      result=await post('/stage5-document',stage5Request);
+    }else try{
       result=await post('/stage5-document',fitStage5Request(stage5Request,96000));
     }catch(error){
       if(error.code!=='EG_STAGE5_PAYLOAD_TOO_LARGE'||byteSize(stage5Request)<=41000)throw error;
