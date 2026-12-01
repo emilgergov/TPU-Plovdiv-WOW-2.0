@@ -4,7 +4,7 @@
  * Native KT125 must authenticate the cookie and enforce per-case ACL first.
  */
 import {createKt134NativeOriginalReader,readKt134OriginalDocuments} from './kt134-native-original-transport.mjs';
-import {reviewKt134PdfOriginal} from './kt134-original-dossier-review.mjs';
+import {reviewKt134Original} from './kt134-original-dossier-review.mjs';
 import {createKt134NativeCaseReader} from './kt134-native-case-http.mjs';
 import {decodeKt126StoredSnapshot} from './kt134-kt126-snapshot-decoder.mjs';
 import {createKt134NativeCaseAuthorization} from './kt134-native-case-authorization.mjs';
@@ -328,8 +328,7 @@ export function createKt134NativeAutomaticHandler({
       const originals=await readOriginals({request,caseId});
       const originalReviews=[];
       for await(const document of readKt134OriginalDocuments(originals)){
-       if(!/\.pdf$/i.test(document.filename))err('KT134_ORIGINAL_FORMAT_REVIEW_UNAVAILABLE');
-       const review=await reviewKt134PdfOriginal({
+       const review=await reviewKt134Original({
         document,PDFDocument,reviewPage:eg.reviewOriginalPage
        });
        originalReviews.push({filename:document.filename,archive:document.archive??null,...review});
