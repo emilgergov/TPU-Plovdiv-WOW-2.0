@@ -128,7 +128,7 @@ export function createKt134NativeOriginalReader({nativeFetch}={}){
 }
 
 /** Expand one original at a time, keeping archive entry provenance. */
-export async function* readKt134OriginalDocuments(sources){
+export async function* readKt134OriginalDocuments(sources,{includeEntry=()=>true}={}){
  for(const source of sources){
   const bytes=await source.read();
   if(!/\.zip$/i.test(source.filename)){
@@ -160,7 +160,7 @@ export async function* readKt134OriginalDocuments(sources){
       filename.split('/').some(part=>part==='..'||part==='.')||filename.includes('\0'))
     problem('KT126_ORIGINAL_ZIP_INVALID');
    cursor=next;
-   if(filename.endsWith('/'))continue;
+   if(filename.endsWith('/')||!includeEntry(filename))continue;
    if(flags&1||![0,8].includes(method))problem('KT126_ORIGINAL_ZIP_UNSUPPORTED');
    const compressed=bytes.subarray(start,start+packed);
    if(method===0){
