@@ -408,7 +408,8 @@ async function handleStage4Proposal(request,env){
   requiredLegalSourceIds:qualificationLegalIds,
   evidenceRule:"Use the IDs in requiredLegalSourceIds for each corresponding test; these IDs identify legal texts only, not a predetermined legal status. Case excerpts are attributed sources, not independently confirmed legal truth."
  };
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),payload.kt134AutomaticInterim===true?225000:115000);
+ const controller=new AbortController();
+ const timer=payload.kt134AutomaticInterim===true?null:setTimeout(()=>controller.abort(),115000);
  try{
   if(env.KT123_TEST_LEGACY_MODE!=="true"){
    const callQualification=async(issues=[])=>{
