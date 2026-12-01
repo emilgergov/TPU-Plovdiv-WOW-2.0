@@ -36,5 +36,11 @@
     "/stage4-proposal",
     "/stage5-document",
     "/user"
+  ],
+  "originalRouteFragments": [
+    "getSourcePart",
+    "originalCode",
+    "originalHeading",
+    "source/part"
   ]
 }
