@@ -415,7 +415,8 @@ async function handleStage4Proposal(request,env){
     const response=await fetch("https://api.openai.com/v1/responses",{
      method:"POST",signal:controller.signal,
      headers:{"Authorization":"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
-     body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",store:false,max_output_tokens:3900,
+     body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",
+    ...(env.KT134_STAGE45_MODEL==="gpt-6.2-sol"?{reasoning:{effort:"low"}}:{}),store:false,max_output_tokens:3900,
       text:{format:{type:"json_schema",name:"kt123_source_qualification",strict:true,schema:QUALIFICATION_SCHEMA}},
       input:[{role:"system",content:QUALIFICATION_SYSTEM},
        {role:"user",content:JSON.stringify({...qualificationInput,correctionIssues:issues})}]})
@@ -470,7 +471,8 @@ async function handleStage4Proposal(request,env){
   const upstream=await fetch("https://api.openai.com/v1/responses",{
    method:"POST",signal:controller.signal,
    headers:{"Authorization":"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
-   body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",store:false,max_output_tokens:4200,
+   body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",
+    ...(env.KT134_STAGE45_MODEL==="gpt-6.2-sol"?{reasoning:{effort:"low"}}:{}),store:false,max_output_tokens:4200,
     input:[{role:"system",content:system+(lockedQualification?" ЗАДЪЛЖИТЕЛНО: Отделната нормативна квалификация е вече изградена. Не променяй четирите статуса, не избирай нов панел; само мотивирай и редактирай.":"")},
      {role:"user",content:JSON.stringify({...context,lockedQualification:lockedQualification?{...lockedQualification,panelTitle:KT109_ROUTE_BY_ID.get(lockedQualification.selectedPanel)?.title}:null})}]})
   });
@@ -673,7 +675,8 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
    const revision=await fetch("https://api.openai.com/v1/responses",{
     method:"POST",signal:controller.signal,
     headers:{"Authorization":"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
-    body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",store:false,max_output_tokens:4600,
+    body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",
+    ...(env.KT134_STAGE45_MODEL==="gpt-6.2-sol"?{reasoning:{effort:"low"}}:{}),store:false,max_output_tokens:4600,
      input:[{role:"system",content:repairInstructions},
       {role:"user",content:JSON.stringify({draft,qualityIssues:issues,
        establishedFacts:confirmed,unresolvedFacts:unresolved,
@@ -736,7 +739,8 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
   const auditProvider=await fetch("https://api.openai.com/v1/responses",{
    method:"POST",signal:controller.signal,
    headers:{"Authorization":"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
-   body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",store:false,max_output_tokens:6500,
+   body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",
+    ...(env.KT134_STAGE45_MODEL==="gpt-6.2-sol"?{reasoning:{effort:"low"}}:{}),store:false,max_output_tokens:6500,
     text:{format:{type:"json_schema",name:"kt105_normative_audit",strict:true,
      schema:{type:"object",additionalProperties:false,properties:{
       verdict:{type:"string",enum:["pass","revise","reject"]},
@@ -778,7 +782,8 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
    const secondResponse=await fetch("https://api.openai.com/v1/responses",{
     method:"POST",signal:controller.signal,
     headers:{"Authorization":"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
-    body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",store:false,max_output_tokens:6500,
+    body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",
+    ...(env.KT134_STAGE45_MODEL==="gpt-6.2-sol"?{reasoning:{effort:"low"}}:{}),store:false,max_output_tokens:6500,
      text:{format:{type:"json_schema",name:"kt134_intermediate_reviewer_revision",strict:true,
       schema:{type:"object",additionalProperties:false,properties:{
        verdict:{type:"string",enum:["pass","revise","reject"]},
@@ -853,7 +858,8 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
         const fix=await fetch("https://api.openai.com/v1/responses",{
           method:"POST",signal:controller.signal,
           headers:{"Authorization":"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
-          body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",store:false,max_output_tokens:1600,
+          body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",
+    ...(env.KT134_STAGE45_MODEL==="gpt-6.2-sol"?{reasoning:{effort:"low"}}:{}),store:false,max_output_tokens:1600,
             text:{format:{type:"json_schema",name:"kt134_reviewer_route_alignment",strict:true,
               schema:{type:"object",additionalProperties:false,properties:{
                 selectedPanel:{type:"integer",enum:candidateIds},
@@ -1104,7 +1110,8 @@ async function reviewStage5Body(env,{body,panelId,title,action,evidence,signal})
   const response=await fetch("https://api.openai.com/v1/responses",{
    method:"POST",signal:signal?AbortSignal.any([signal,deadline]):deadline,
    headers:{"Authorization":"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
-   body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",store:false,max_output_tokens:4500,
+   body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",
+    ...(env.KT134_STAGE45_MODEL==="gpt-6.2-sol"?{reasoning:{effort:"low"}}:{}),store:false,max_output_tokens:4500,
     text:{format:{type:"json_schema",name:"stage5_editorial_review",strict:true,schema:{
      type:"object",properties:{body:{type:"string"},notes:{type:"array",items:{type:"string"}}},
      required:["body","notes"],additionalProperties:false
@@ -1209,7 +1216,8 @@ async function handleStage5Document(request,env){
      const composeResponse=await fetch("https://api.openai.com/v1/responses",{
        method:"POST",signal:AbortSignal.timeout(65000),
        headers:{"Authorization":"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
-       body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",store:false,max_output_tokens:3300,
+       body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",
+    ...(env.KT134_STAGE45_MODEL==="gpt-6.2-sol"?{reasoning:{effort:"low"}}:{}),store:false,max_output_tokens:3300,
         input:[
          {role:"system",content:[
           "Състави проект на крайния административен документ за адресата от името на компетентния орган. Използвай точни формулировки според вида на документа и определеното действие. Изключи вътрешните преразкази и указанията към експерта. Указанията към адресата трябва да са конкретни и обосновани. Запази панела, фактите, степента на сигурност, правните основания и процедурния извод. Отбележи неустановеното с точни думи.",
@@ -1471,7 +1479,8 @@ async function handleStage5Document(request,env){
   ...(reviewedExpertChoice?.warnings||[])].slice(0,16)});
  const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",signal:controller.signal,
  headers:{"Authorization":"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
- body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",store:false,max_output_tokens:3700,
+ body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",
+    ...(env.KT134_STAGE45_MODEL==="gpt-6.2-sol"?{reasoning:{effort:"low"}}:{}),store:false,max_output_tokens:3700,
  input:[{role:"system",content:expertRule+directionRules+classicPanel01EditorialStyle+instructions},{role:"user",content:facts}]})});
  if(!response.ok)return reply({error:"Author provider unavailable",providerStatus:response.status},502);
  const data=await response.json();
