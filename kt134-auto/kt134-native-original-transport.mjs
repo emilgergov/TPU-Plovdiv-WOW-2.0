@@ -104,8 +104,9 @@ export function createKt134NativeOriginalReader({nativeFetch}={}){
       !Number.isSafeInteger(parts)||parts<1||parts>size||
       !/^[a-f0-9]{64}$/.test(sha256||''))problem('KT126_ORIGINAL_METADATA_INVALID');
    seen.add(id);
-   sources.push({id,filename,size,sha256,complete:complete===1||complete===true,async read(){
-    if(!complete)problem('KT126_ORIGINAL_INCOMPLETE');
+   const isComplete=complete===1||complete===true;
+   sources.push({id,filename,size,sha256,complete:isComplete,async read(){
+    if(!isComplete)problem('KT126_ORIGINAL_INCOMPLETE');
     const data=new Uint8Array(size);
     const base=id==='original'?'/source':'/source/'+id;
     let offset=0;
@@ -164,7 +165,7 @@ export async function* readKt134OriginalDocuments(sources){
    const compressed=bytes.subarray(start,start+packed);
    if(method===0){
     if(packed!==size)problem('KT126_ORIGINAL_SIZE_MISMATCH');
-    yield {sourceId:source.id,archive:source.filename,filename,bytes:compressed};
+    yield {sourceId:source.id,archive:source.filename,entryIndex:index,filename,bytes:compressed};
     continue;
    }
    const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
@@ -184,8 +185,9 @@ export async function* readKt134OriginalDocuments(sources){
    const document=new Uint8Array(length);
    let offset=0;
    for(const chunk of chunks){document.set(chunk,offset);offset+=chunk.byteLength;}
-   yield {sourceId:source.id,archive:source.filename,filename,bytes:document};
+   yield {sourceId:source.id,archive:source.filename,entryIndex:index,filename,bytes:document};
   }
   if(cursor!==end)problem('KT126_ORIGINAL_ZIP_INVALID');
  }
 }
+
