@@ -58,3 +58,24 @@ export async function reviewKt134PdfOriginal({document, PDFDocument, reviewPage}
  }
  return reviewKt134OriginalDossier({inventory:[{documentId,pageCount}],pages:pages(),reviewPage});
 }
+
+export const originalReviewTypes=Object.freeze({
+ pdf:'application/pdf',doc:'application/msword',
+ docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+ txt:'text/plain',md:'text/markdown',json:'application/json',csv:'text/csv',
+ jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'
+});
+
+export async function reviewKt134Original({document,PDFDocument,reviewPage}){
+ const extension=document.filename.split('.').pop().toLowerCase();
+ if(!Object.hasOwn(originalReviewTypes,extension))
+  throw dossierError('KT134_ORIGINAL_FORMAT_REVIEW_UNAVAILABLE');
+ if(extension==='pdf')return reviewKt134PdfOriginal({document,PDFDocument,reviewPage});
+ const {sourceId,entryIndex,filename,bytes}=document;
+ const documentId=JSON.stringify([sourceId,entryIndex??null,filename]);
+ return reviewKt134OriginalDossier({
+  inventory:[{documentId,pageCount:1}],
+  pages:[{documentId,filename,pageNumber:1,bytes,contentType:originalReviewTypes[extension]}],
+  reviewPage
+ });
+}
