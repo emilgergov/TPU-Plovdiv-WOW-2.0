@@ -332,6 +332,20 @@ export function createKt134NativeAutomaticHandler({
         document,PDFDocument,readWorkbook,decodeRaster,reviewPage:eg.reviewOriginalPage
        });
        originalReviews.push({filename:document.filename,archive:document.archive??null,...review});
+       if(/\.docx$/i.test(document.filename)){
+        const container={
+         id:JSON.stringify([document.sourceId,document.entryIndex??null,document.filename]),
+         filename:document.filename+'.zip',read:async()=>document.bytes
+        };
+        for await(const image of readKt134OriginalDocuments([container],{
+         includeEntry:name=>name.startsWith('word/media/')
+        })){
+         const imageReview=await reviewKt134Original({
+          document:image,PDFDocument,readWorkbook,decodeRaster,reviewPage:eg.reviewOriginalPage
+         });
+         originalReviews.push({filename:image.filename,archive:document.filename,...imageReview});
+        }
+       }
       }
       if(!originalReviews.length)err('EG_DOSSIER_EMPTY');
       return {...fresh.bundle,originalReviews};
