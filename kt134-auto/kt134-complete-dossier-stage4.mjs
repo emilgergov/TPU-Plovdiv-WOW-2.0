@@ -113,6 +113,8 @@ export function buildKt134CompleteStage4Request({caseId,revision,bundle,requestI
   candidateParcelIds:many(spatial.candidateParcelIds),
   protectedZones:many(spatial.protectedZones),protectedAreas:many(spatial.protectedAreas),
   outsideZones:many(spatial.outsideZones),
+  outsideProtectedTerritories:many(spatial.outsideProtectedTerritories),
+  parcelScopeStatus:spatial.parcelScopeStatus||null,
   limitations:many(spatial.limitations),
   stage3Status:safeText(spatial.stage3Status,120)
  };
