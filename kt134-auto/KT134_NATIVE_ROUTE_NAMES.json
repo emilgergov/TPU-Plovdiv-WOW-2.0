@@ -60,6 +60,12 @@
   "readRoute": [
     "const source2 = path3.match(/^\\/kt126\\/registry\\/([0-9a-f-]{36})\\/source(?:\\/([0-9a-f-]{36}))?(?:\\/(start|finish|part\\/(\\d+)))?$/i);"
   ],
+  "readContracts": [
+    "async function listSources(args) {",
+    "async function getSourcePart(args, part) {",
+    "const items = await listSources({ ...args, caseId: attachmentList[1] });",
+    "const row = await getSourcePart(a, Number(source2[4]));"
+  ],
   "originalRouteFragments": [
     "getSourcePart",
     "originalCode",
