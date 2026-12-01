@@ -11,6 +11,7 @@ on:
       - 'kt134-auto/KT134_PROTECTED_INTEGRATION_UI.html'
       - 'kt134-auto/KT134_CINEMATIC_AUTOMATIC_PREVIEW.html'
       - 'kt134-auto/kt134-kt125-bridge-staging-worker.mjs'
+      - 'kt134-auto/kt134-native-automatic-route.mjs'
       - 'kt134-auto/kt134-native-gis-evidence*.mjs'
       - 'kt134-auto/kt134-complete-dossier-stage4*.mjs'
 permissions:
