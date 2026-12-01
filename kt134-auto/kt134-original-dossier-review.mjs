@@ -1,14 +1,27 @@
 // Match each review result to the original page and the role that received it.
-export async function reviewKt134OriginalDossier({pages,reviewPage}) {
+export async function reviewKt134OriginalDossier({inventory,pages,reviewPage}) {
  const author=[],reviewer=[];
+ const expected=new Map();
+ for(const document of inventory||[]){
+  if(typeof document?.documentId!=='string'||!document.documentId||
+     !Number.isSafeInteger(document.pageCount)||document.pageCount<1||
+     expected.has(document.documentId))
+   throw dossierError('EG_DOSSIER_INVENTORY_INVALID');
+  expected.set(document.documentId,{pageCount:document.pageCount,reviewed:0});
+ }
+ if(!expected.size)throw dossierError('EG_DOSSIER_EMPTY');
  const seen=new Set();
  for await(const page of pages){
   if(typeof page?.documentId!=='string'||!page.documentId||
      !Number.isSafeInteger(page.pageNumber)||page.pageNumber<1)
    throw dossierError('EG_DOSSIER_PAGE_INVALID');
+  const document=expected.get(page.documentId);
+  if(!document||page.pageNumber>document.pageCount)
+   throw dossierError('EG_DOSSIER_PAGE_NOT_IN_INVENTORY');
   const key=JSON.stringify([page.documentId,page.pageNumber]);
   if(seen.has(key))throw dossierError('EG_DOSSIER_PAGE_DUPLICATE');
   seen.add(key);
+  document.reviewed++;
   for(const [role,results] of [['author',author],['reviewer',reviewer]]){
    const receipt=await reviewPage({role,page});
    if(receipt?.role!==role||receipt.documentId!==page.documentId||
@@ -19,7 +32,10 @@ export async function reviewKt134OriginalDossier({pages,reviewPage}) {
     status:receipt.status,findings:receipt.findings});
   }
  }
- if(!seen.size)throw dossierError('EG_DOSSIER_EMPTY');
+ for(const document of expected.values()){
+  if(document.reviewed!==document.pageCount)
+   throw dossierError('EG_DOSSIER_REVIEW_INCOMPLETE');
+ }
  return {author,reviewer};
 }
 
