@@ -24,7 +24,8 @@ jobs:
           const source=fs.readFileSync('/tmp/native','utf8');
           const candidates=[...source.matchAll(/['"`](\/[a-z][a-z0-9_\/.-]{2,85})['"`]/gi)].map(x=>x[1]);
           const paths=[...new Set(candidates)].filter(x=>/(auth|session|user|case|file|dossier|stage|module|register|login|api|access|evidence|registry)/i.test(x)).sort().slice(0,100);
-          fs.writeFileSync('kt134-auto/KT134_NATIVE_ROUTE_NAMES.json',JSON.stringify({paths,originalRouteFragments:[...new Set(source.match(/(?:source|original)[\\/](?:start|part|finish|download|file|read|manifest|metadata|status)|(?:download|original|getSource|readSource)[A-Z][A-Za-z0-9_]{2,45}/g)||[])].sort()},null,2));
+          const sourcePartSignatures=[...source.matchAll(/getSourcePart\s*\([^)]{0,180}\)/g)].map(x=>x[0]).filter(x=>/^getSourcePart[\w\s.,()\[\]?]+$/.test(x)).slice(0,12);
+          fs.writeFileSync('kt134-auto/KT134_NATIVE_ROUTE_NAMES.json',JSON.stringify({paths,sourcePartSignatures,originalRouteFragments:[...new Set(source.match(/(?:source|original)[\\/](?:start|part|finish|download|file|read|manifest|metadata|status)|(?:download|original|getSource|readSource)[A-Z][A-Za-z0-9_]{2,45}/g)||[])].sort()},null,2));
           console.log('Extracted '+paths.length+' non-secret route names');
           NODE
       - name: Save route names
