@@ -40,7 +40,11 @@ jobs:
             if(!/const items = await listSources\(|const row = await getSourcePart\(/.test(line))return [];
             return lines.slice(Math.max(0,index-5),index+10).map(x=>x.trim()).filter(x=>x.length<220&&!/token|secret|password|api.key/i.test(x));
           });
-          fs.writeFileSync('kt134-auto/KT134_NATIVE_ROUTE_NAMES.json',JSON.stringify({paths,sourcePartSignatures,partRoutePatterns,sourceDispatch,readRoute,readContracts,readerBlocks,originalRouteFragments:[...new Set(source.match(/(?:source|original)[\\/](?:start|part|finish|download|file|read|manifest|metadata|status)|(?:download|original|getSource|readSource)[A-Z][A-Za-z0-9_]{2,45}/g)||[])].sort()},null,2));
+          const originalSchemaFields=source.split('\n').flatMap((line,index,lines)=>{
+            if(!/async function (?:sourceInfo|listSources|getSourcePart)\(|const row = await getSourcePart\(/.test(line))return [];
+            return lines.slice(index,index+12).filter(x=>!/token|secret|password|api.key/i.test(x)).map(x=>x.trim().slice(0,800));
+          });
+          fs.writeFileSync('kt134-auto/KT134_NATIVE_ROUTE_NAMES.json',JSON.stringify({paths,sourcePartSignatures,partRoutePatterns,sourceDispatch,readRoute,readContracts,readerBlocks,originalSchemaFields,originalRouteFragments:[...new Set(source.match(/(?:source|original)[\\/](?:start|part|finish|download|file|read|manifest|metadata|status)|(?:download|original|getSource|readSource)[A-Z][A-Za-z0-9_]{2,45}/g)||[])].sort()},null,2));
           console.log('Extracted '+paths.length+' non-secret route names');
           NODE
       - name: Save route names
