@@ -1050,6 +1050,18 @@ function stage5ContainsInternalSpatialReferences(body){
  return /(?:\bpdf\s*[-–]?\s*[12]\b|(?:ПИ|PI)\s*[-–_]?\s*(?:MASTER|МАСТЕР))/iu.test(body);
 }
 
+function stage5ListCaseParcels(body,parcelIds){
+ const ids=[...new Set((Array.isArray(parcelIds)?parcelIds:[])
+   .filter(id=>typeof id==="string").map(id=>id.trim())
+   .filter(id=>/^\d{5}\.\d+\.\d+$/u.test(id)))];
+ const mentioned=new Set(body.match(/\b\d{5}\.\d+\.\d+\b/gu)||[]);
+ if(ids.every(id=>mentioned.has(id)))return body;
+ const paragraphs=body.split("\n\n");
+ paragraphs.splice(Math.min(2,paragraphs.length),0,
+   "Поземлени имоти, посочени по преписката: "+ids.join(", ")+".");
+ return paragraphs.join("\n\n");
+}
+
 function stage5RecipientCaseContext(caseContext){
  if(!caseContext)return null;
  const {pdf1Ref,pdf2Ref,gis,...facts}=caseContext;
@@ -1277,6 +1289,7 @@ async function handleStage5Document(request,env){
        signedReviewerAction
      ].filter(Boolean).join("\n\n");
    }
+   body=stage5ListCaseParcels(body,input.parcelIds);
    if(stage5ContainsInternalSpatialReferences(body)){
      return reply({error:"STAGE5_INTERNAL_SPATIAL_REFERENCE",
        message:"Проектът съдържа вътрешна препратка към ГИС документ или регистър. Не е създаден Word за адресата.",
