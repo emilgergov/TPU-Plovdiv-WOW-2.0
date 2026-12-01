@@ -37,6 +37,10 @@
     "/stage5-document",
     "/user"
   ],
+  "sourcePartSignatures": [
+    "getSourcePart(args, part)",
+    "getSourcePart(a, Number(source2[4])"
+  ],
   "originalRouteFragments": [
     "getSourcePart",
     "originalCode",
