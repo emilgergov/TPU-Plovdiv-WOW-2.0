@@ -40,3 +40,21 @@ export async function reviewKt134OriginalDossier({inventory,pages,reviewPage}) {
 }
 
 function dossierError(code){return Object.assign(new Error(code),{code});}
+
+
+// Preserve the original page content, including vector drawings and scanned images.
+export async function reviewKt134PdfOriginal({document, PDFDocument, reviewPage}) {
+ const {sourceId, entryIndex, filename, bytes}=document;
+ const documentId=JSON.stringify([sourceId,entryIndex??null,filename]);
+ const pdf=await PDFDocument.load(bytes);
+ const pageCount=pdf.getPageCount();
+ async function* pages(){
+  for(let index=0;index<pageCount;index++){
+   const single=await PDFDocument.create();
+   const [page]=await single.copyPages(pdf,[index]);
+   single.addPage(page);
+   yield {documentId,filename,pageNumber:index+1,bytes:await single.save()};
+  }
+ }
+ return reviewKt134OriginalDossier({inventory:[{documentId,pageCount}],pages:pages(),reviewPage});
+}
