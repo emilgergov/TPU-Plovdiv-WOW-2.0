@@ -3,6 +3,7 @@
 name = "tpu-plovdiv-kt134-test"
 main = "kt134-kt125-bridge-staging-worker.mjs"
 compatibility_date = "2026-11-25"
+compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
 [[d1_databases]]
