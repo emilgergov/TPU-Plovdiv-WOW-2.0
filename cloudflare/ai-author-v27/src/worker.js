@@ -372,6 +372,7 @@ async function handleStage4Proposal(request,env){
   return reply({error:"Verified V11 legal text retrieval unavailable",qualityIssues:["ARCHIVE_FULL_TEXT_UNAVAILABLE"]},503);
  }
  const context={subject:payload.subject,scope:payload.scope,parcelIds,
+  originalPageReviews:detail.originalReviews?.map(({filename,archive,author})=>({filename,archive,pages:author})),
   establishedFacts:confirmed,uncertainFacts:unresolved,
   sourceHints,archiveTextProvided:true,archiveName:text(payload.archive.name,100),
   legalTextsExact:verifiedLegalCorpus.legalProvisions,
@@ -723,6 +724,7 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
    'Изведи САМО JSON: {"verdict":"pass|revise|reject","grounds":["независими конкретни мотиви и доказателствени ограничения"],"issues":["конкретна констатация"],"revisedDraft":"пълният коригиран текст само при revise"}.'
   ].join(" ");
   const auditInput={draft,lockedQualification,routeCatalog:KT109_ROUTE_CATALOG,subject:payload.subject,scope:payload.scope,parcelIds,
+   originalPageReviews:detail.originalReviews?.map(({filename,archive,reviewer})=>({filename,archive,pages:reviewer})),
    establishedFacts:confirmed,uncertainFacts:unresolved,
    caseDocumentExcerpts:sourceTexts.slice(0,20).map(x=>({source:x.source,text:x.text.slice(0,2500),truncated:x.truncated||x.text.length>2500})),
    caseDocumentRecords:documentRecords.slice(0,20),gisEvidence:detail.gis||null,
@@ -1224,6 +1226,7 @@ async function handleStage5Document(request,env){
          {role:"user",content:JSON.stringify({
            caseId:input.caseId,subject:input.subject,scope:input.scope,
            parcels:input.parcelIds,caseContext:stage5RecipientCaseContext(input.caseContext),
+           originalPageReviews:input.caseContext?.originalReviews?.map(({filename,archive,author})=>({filename,archive,pages:author})),
            verifiedLegalContext:{
              archiveExcerpts:Array.isArray(d.verifiedLegalExcerpts)?d.verifiedLegalExcerpts:[],
              qualificationRecord:input.qualificationRecord||null
@@ -1265,6 +1268,7 @@ async function handleStage5Document(request,env){
            const reviewed=await reviewStage5Body(env,{
              body:generatedBody,panelId:Number(match[1]),title,action:signedReviewerAction,
              evidence:{caseContext:stage5RecipientCaseContext(input.caseContext),legalExcerpts:d.verifiedLegalExcerpts||[],
+              originalPageReviews:input.caseContext?.originalReviews?.map(({filename,archive,reviewer})=>({filename,archive,pages:reviewer})),
                qualificationRecord:input.qualificationRecord||null,rows:disposition.rows}
            });
            documentReviewNotes=reviewed.notes;
