@@ -143,7 +143,11 @@ async function enrichWithPiMaster(c,fetchImpl){
   .flatMap(row=>cadastralIds(typeof row==='string'?row:row?.identifier||row?.cadastralId||row?.cadnum||row?.id));
  const scoped=cadastralIds(c.scope);
  const primary=cadastralIds(c.scope.split(/(?:съседи|съседни|прилежащи)/iu)[0]);
- const ids=[...new Set(recorded.length?recorded:scoped.length===1?scoped:primary.length===1?primary:[])];
+ const sketchIds=[...new Set(c.docs.flatMap(doc=>[...doc.text.matchAll(
+  /поземлен\s+имот\s+с\s+идентификатор\s*[:№]?\s*(\d{5}\.\d+\.\d+)\b/giu
+ )].map(match=>match[1])))];
+ const sketchPrimary=sketchIds.length===1&&(!scoped.length||scoped.includes(sketchIds[0]))?sketchIds:[];
+ const ids=[...new Set(recorded.length?recorded:scoped.length===1?scoped:primary.length===1?primary:sketchPrimary)];
  if(!ids.length)return;
  const signal=AbortSignal.timeout(12000);
  const get=async name=>{
