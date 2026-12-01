@@ -42,6 +42,21 @@
     "getSourcePart(a, Number(source2[4])"
   ],
   "partRoutePatterns": [],
+  "sourceDispatch": [
+    {
+      "methods": [
+        "GET"
+      ],
+      "sourceRoutes": [],
+      "actions": [
+        "listArtifacts",
+        "readCase",
+        "readArtifact",
+        "listSources",
+        "readHistory"
+      ]
+    }
+  ],
   "originalRouteFragments": [
     "getSourcePart",
     "originalCode",
