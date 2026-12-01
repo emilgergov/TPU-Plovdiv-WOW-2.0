@@ -1,3 +1,5 @@
+import {PDFDocument} from 'pdf-lib';
+import {read as readWorkbook} from 'xlsx';
 import {cinematicAccountBackdrop, panorama} from './kt134-cinematic-account.mjs';
 import cinematicPortalUI from './KT134_CINEMATIC_PORTAL_PREVIEW.html';
 /**
@@ -102,6 +104,7 @@ export default {
    if(!env.KT134_EG_ACCESS_TOKEN)return json({error:'KT134_EG_SECRET_NOT_PAIRED'},503);
    if(!env.KT134_EG_NATIVE?.fetch)return json({error:'KT134_EG_SERVICE_NOT_BOUND'},503);
    const draft=createKt134NativeAutomaticHandler({
+    PDFDocument,readWorkbook,
     nativeFetch,nativeRpc:env.KT125_IDENTITY_RPC,
     egWorkerBase:'https://tpu-plovdiv-kt134-eg-test.emilgergov.workers.dev',
     egAccessToken:env.KT134_EG_ACCESS_TOKEN,
