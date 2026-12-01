@@ -1,3 +1,7 @@
+import bmp from 'bmp-js';
+import tiff from 'utif';
+import {encode as encodePng} from 'fast-png';
+import {Buffer} from 'node:buffer';
 import {PDFDocument} from 'pdf-lib';
 import {read as readWorkbook} from 'xlsx';
 import {cinematicAccountBackdrop, panorama} from './kt134-cinematic-account.mjs';
@@ -104,7 +108,7 @@ export default {
    if(!env.KT134_EG_ACCESS_TOKEN)return json({error:'KT134_EG_SECRET_NOT_PAIRED'},503);
    if(!env.KT134_EG_NATIVE?.fetch)return json({error:'KT134_EG_SERVICE_NOT_BOUND'},503);
    const draft=createKt134NativeAutomaticHandler({
-    PDFDocument,readWorkbook,
+    PDFDocument,readWorkbook,decodeRaster,
     nativeFetch,nativeRpc:env.KT125_IDENTITY_RPC,
     egWorkerBase:'https://tpu-plovdiv-kt134-eg-test.emilgergov.workers.dev',
     egAccessToken:env.KT134_EG_ACCESS_TOKEN,
@@ -267,3 +271,29 @@ export default {
   return existing.fetch(request,env,ctx);
  }
 };
+
+function decodeRaster(bytes,extension){
+ if(extension==='bmp'){
+  const image=bmp.decode(Buffer.from(bytes));
+  for(let offset=0;offset<image.data.length;offset+=4){
+   const blue=image.data[offset+1];
+   image.data[offset]=image.data[offset+3];
+   image.data[offset+1]=image.data[offset+2];
+   image.data[offset+2]=blue;
+   image.data[offset+3]=255;
+  }
+  return {pageCount:1,readPage:()=>encodePng({
+   width:image.width,height:image.height,data:image.data,channels:4
+  })};
+ }
+ const buffer=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
+ const pages=tiff.decode(buffer).filter(page=>page.t256&&page.t257);
+ return {pageCount:pages.length,readPage(index){
+  const page=pages[index];
+  tiff.decodeImage(buffer,page,pages);
+  if(!page.data)throw new Error('Unreadable TIFF page');
+  const png=encodePng({width:page.width,height:page.height,data:tiff.toRGBA8(page),channels:4});
+  delete page.data;
+  return png;
+ }};
+}
