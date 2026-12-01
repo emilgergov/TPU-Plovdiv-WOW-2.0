@@ -147,7 +147,7 @@ export default {
    return new Response(url.searchParams.get('preview')==='cinematic' ? visualAutoUI : autoUI,{headers:{'content-type':'text/html; charset=utf-8',
      'cache-control':'no-store, private','x-content-type-options':'nosniff',
      'referrer-policy':'no-referrer','x-frame-options':'SAMEORIGIN',
-     'content-security-policy':"default-src 'self'; script-src 'unsafe-inline' 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'unsafe-inline'; connect-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; worker-src 'self' blob: https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://emilgergov.github.io; form-action 'self'; base-uri 'none'; frame-ancestors 'self'"}});
+     'content-security-policy':"default-src 'self'; script-src 'unsafe-inline' 'wasm-unsafe-eval' 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'unsafe-inline'; connect-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; worker-src 'self' blob: https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://emilgergov.github.io; form-action 'self'; base-uri 'none'; frame-ancestors 'self'"}});
   }
   // Only service readiness, no legal passages or case data are exposed.
   if(path==='/kt134/normative-bridge-check'){
