@@ -76,7 +76,10 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
     if(stage4?.task!=='draft_normative_proposal'||stage4?.caseId!==caseId||
        !value(stage4.subject)||!value(stage4.scope)||!Array.isArray(stage4.parcelIds)||
        !value(stage4.requestId))invalid('EG_STAGE4_PAYLOAD_MISSING');
-    const transport=limitKt134Stage4Payload(stage4);
+    const stage4WithReviews=evidence?.originalReviews
+      ?{...stage4,completeCaseEvidence:{...stage4.completeCaseEvidence,originalReviews:evidence.originalReviews}}
+      :stage4;
+    const transport=limitKt134Stage4Payload(stage4WithReviews);
     // Only this truthful, bounded evidence set was seen by EG Author/Reviewer.
     // Use it also for Stage5 provenance; never imply dropped text was examined.
     const response=await post('/stage4-proposal',transport);
@@ -142,6 +145,7 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
       qualificationProof:x.response.qualificationProof,
       qualificationGate:x.response.qualificationGate,
       caseContext:{
+       originalReviews:stage4.completeCaseEvidence?.originalReviews,
        parcels:stage4.completeCaseEvidence?.parcels||[],
        gis:stage4.completeCaseEvidence?.gis||null,
        pdf1Ref:stage4.completeCaseEvidence?.pdf1Ref||null,
