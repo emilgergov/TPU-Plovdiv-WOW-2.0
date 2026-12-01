@@ -134,12 +134,72 @@ function makeReceipt(caseId,type,sourceId,digest){
  if(!s(sourceId)||!signed(digest))err('KT134_UNVERIFIED_SOURCE');
  return {type,caseId,sourceId,digest,verifiedAt:'native-kt125-read'};
 }
-async function construct({response,normative,proof}){
+const PI_INDEX='https://emilgergov.github.io/TPU-Plovdiv-WOW-2.0/v26-test/gis-data/pi-master/browser-index/';
+const cadastralIds=text=>[...new Set(s(text).match(/\b\d{5}\.\d+\.\d+\b/gu)||[])];
+async function enrichWithPiMaster(c,fetchImpl){
+ if(c.gisMode==='contextual_skip'||c.gisMode==='required')return;
+ const confirmed=c.state.parcelsConfirmed;
+ const recorded=arr(Array.isArray(confirmed)?confirmed:o(confirmed).parcels)
+  .flatMap(row=>cadastralIds(typeof row==='string'?row:row?.identifier||row?.cadastralId||row?.cadnum||row?.id));
+ const scoped=cadastralIds(c.scope);
+ const primary=cadastralIds(c.scope.split(/(?:съседи|съседни|прилежащи)/iu)[0]);
+ const ids=[...new Set(recorded.length?recorded:scoped.length===1?scoped:primary.length===1?primary:[])];
+ if(!ids.length)return;
+ const signal=AbortSignal.timeout(12000);
+ const get=async name=>{
+  const response=await fetchImpl(PI_INDEX+name,{signal});
+  if(!response.ok)throw Error('PI MASTER HTTP '+response.status);
+  return response;
+ };
+ try{
+  const manifest=await (await get('manifest.json')).json();
+  if(manifest.schema!=='kt77-pi-master-browser-v1'||manifest.status!=='VERIFIED')return;
+  const found=[];
+  for(const prefix of new Set(ids.map(id=>id.slice(0,2)))){
+   const part=arr(manifest.parts).find(x=>x.file==='pi-master-'+prefix+'.json.gz');
+   if(!part||!SHA(part.sha256))continue;
+   const bytes=await (await get(part.file)).arrayBuffer();
+   const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))]
+     .map(v=>v.toString(16).padStart(2,'0')).join('');
+   if(digest!==part.sha256)continue;
+   const rows=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+   if(!Array.isArray(rows)||rows.length!==part.records)continue;
+   for(const id of ids.filter(v=>v.startsWith(prefix))){
+    const matches=rows.filter(row=>row.cadnum===id);
+    if(matches.length===1&&Array.isArray(matches[0].zz)&&Array.isArray(matches[0].zt))found.push(matches[0]);
+   }
+  }
+  if(!found.length)return;
+  const sourceId='PI_MASTER_VERIFIED_BROWSER_INDEX';
+  const facts=(row,key)=>row[key].map(entry=>({
+   parcelId:row.cadnum,sourceId,name:entry.name,code:entry.code||entry.internal_id,
+   areaM2:entry.area_m2,intersects:true
+  }));
+  const verified=found.map(row=>row.cadnum);
+  const scopeStatus=recorded.length?'expert_confirmed':scoped.length===1?'reviewed_scope':'primary_parcel_only';
+  const incomplete=verified.length!==ids.length||scopeStatus==='primary_parcel_only';
+  c.gisMode='spatial_review';
+  c.gisReviewReason='Служебна справка за пресичане със ЗЗ и ЗТ по кадастрален идентификатор. Резултатът важи за проверените имоти и не установява близост или въздействие.';
+  c.gisEvidenceIssues=incomplete?['PI_MASTER_SCOPE_PARTIALLY_VERIFIED']:['PI_MASTER_INTERSECTION_CHECK_ONLY'];
+  c.gis={sourceId,verifiedParcelIds:verified,parcelScopeStatus:scopeStatus,
+   candidateParcelIds:ids.filter(id=>!verified.includes(id)),
+   protectedZones:found.flatMap(row=>facts(row,'zz')),
+   protectedAreas:found.flatMap(row=>facts(row,'zt')),
+   outsideZones:found.filter(row=>!row.zz.length).map(row=>row.cadnum),
+   outsideProtectedTerritories:found.filter(row=>!row.zt.length).map(row=>row.cadnum)};
+  c.piMaster={...c.piMaster,spatialValidation:!incomplete,sourceId,verifiedParcelIds:verified};
+ }catch{
+  // Preserve the saved evidence and its uncertainty if the lookup is unavailable.
+ }
+}
+
+async function construct({response,normative,proof,fetchImpl}){
  const original=o(response);
  const decoded=await decodeKt126StoredSnapshot(o(original.state));
  const d=selectPayload({...original,state:decoded});
  const principal=requirePrincipal({proof,record:d.record});
  const c=confirmedSources(d);
+ await enrichWithPiMaster(c,fetchImpl);
  const sourceDigest=await hash({caseId:c.caseId,revision:c.revision,
   docs:c.docs,record:c.record,subject:c.subject,scope:c.scope,
   dossierReview:c.dossierReview});
@@ -241,7 +301,7 @@ export function createKt134NativeAutomaticHandler({
     const record=o(response.record||response.item||response.registry||response.case);
     const revision=record.revision??response.revision;
     const proof=await authorize({request,caseId,revision});
-    return construct({response,normative,proof});
+    return construct({response,normative,proof,fetchImpl});
    };
    const eg=createKt134EgStage45Bridge({
      workerBase:egWorkerBase,accessToken:egAccessToken,fetchImpl
