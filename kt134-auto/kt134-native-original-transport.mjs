@@ -74,3 +74,54 @@ export function createKt134NativeOriginalTransport({nativeFetch}={}){
    source:'KT126_NATIVE_ORIGINAL_STORE',storedInKT134:false};
  };
 }
+
+export function createKt134NativeOriginalReader({nativeFetch}={}){
+ if(typeof nativeFetch!=='function')problem('KT125_NATIVE_SERVICE_REQUIRED');
+ return async function readOriginals({request,caseId}={}){
+  if(!(request instanceof Request)||!UUID.test(caseId||''))problem('KT134_INVALID_ORIGINAL_ROUTE');
+  const cookie=request.headers.get('cookie')||'';
+  if(!cookie||cookie.length>8000)problem('KT125_LOGIN_REQUIRED');
+  const root=NATIVE+'/kt126/registry/'+caseId;
+  async function get(path,accept){
+   const response=await nativeFetch(new Request(root+path,{
+    method:'GET',redirect:'manual',headers:{Accept:accept,Cookie:cookie}
+   }));
+   if([401,403].includes(response.status)||response.status>=300&&response.status<400)
+    problem('KT125_CASE_ACCESS_DENIED');
+   if(!response.ok)problem('KT126_ORIGINAL_READ_FAILED');
+   if(response.headers.get('content-type')?.split(';')[0].trim()!==accept)
+    problem('KT126_ORIGINAL_RESPONSE_TYPE');
+   return response;
+  }
+  const listing=await (await get('/attachments','application/json')).json();
+  if(!Array.isArray(listing.items)||!listing.items.length)problem('KT126_ORIGINAL_LIST_UNAVAILABLE');
+  const seen=new Set();
+  const sources=[];
+  for(const entry of listing.items){
+   const {source_id:id,filename,size,sha256,parts,complete}=entry||{};
+   if(id!=='original'&&!UUID.test(id||'')||seen.has(id)||typeof filename!=='string'||
+      !filename.trim()||!Number.isSafeInteger(size)||size<=0||
+      !Number.isSafeInteger(parts)||parts<1||parts>size||
+      !/^[a-f0-9]{64}$/.test(sha256||''))problem('KT126_ORIGINAL_METADATA_INVALID');
+   seen.add(id);
+   sources.push({id,filename,size,sha256,complete:complete===1||complete===true,async read(){
+    if(!complete)problem('KT126_ORIGINAL_INCOMPLETE');
+    const data=new Uint8Array(size);
+    const base=id==='original'?'/source':'/source/'+id;
+    let offset=0;
+    for(let i=0;i<parts;i++){
+     const response=await get(base+'/part/'+i,'application/octet-stream');
+     const part=new Uint8Array(await response.arrayBuffer());
+     if(!part.length||part.length>size-offset)problem('KT126_ORIGINAL_SIZE_MISMATCH');
+     data.set(part,offset);
+     offset+=part.length;
+    }
+    const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',data))]
+     .map(byte=>byte.toString(16).padStart(2,'0')).join('');
+    if(offset!==size||sha256!==digest)problem('KT126_ORIGINAL_CHECKSUM_MISMATCH');
+    return data;
+   }});
+  }
+  return sources;
+ };
+}
