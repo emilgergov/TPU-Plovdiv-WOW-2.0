@@ -34,7 +34,8 @@ jobs:
               actions:[...new Set(before.match(/\b(?:get|read|load|write|start|finish|put|list)[A-Z][A-Za-z0-9_]{2,36}\b/g)||[])].slice(-30)
             };
           });
-          fs.writeFileSync('kt134-auto/KT134_NATIVE_ROUTE_NAMES.json',JSON.stringify({paths,sourcePartSignatures,partRoutePatterns,sourceDispatch,originalRouteFragments:[...new Set(source.match(/(?:source|original)[\\/](?:start|part|finish|download|file|read|manifest|metadata|status)|(?:download|original|getSource|readSource)[A-Z][A-Za-z0-9_]{2,45}/g)||[])].sort()},null,2));
+          const readRoute=source.split('\n').filter(line=>/^\s*(?:const|let|var)\s+source2\s*=/.test(line)&&line.includes('registry')&&line.includes('part')).map(line=>line.trim()).slice(0,3);
+          fs.writeFileSync('kt134-auto/KT134_NATIVE_ROUTE_NAMES.json',JSON.stringify({paths,sourcePartSignatures,partRoutePatterns,sourceDispatch,readRoute,originalRouteFragments:[...new Set(source.match(/(?:source|original)[\\/](?:start|part|finish|download|file|read|manifest|metadata|status)|(?:download|original|getSource|readSource)[A-Z][A-Za-z0-9_]{2,45}/g)||[])].sort()},null,2));
           console.log('Extracted '+paths.length+' non-secret route names');
           NODE
       - name: Save route names
