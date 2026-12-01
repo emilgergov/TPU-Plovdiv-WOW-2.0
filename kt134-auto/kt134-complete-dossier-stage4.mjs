@@ -91,6 +91,14 @@ export function buildKt134CompleteStage4Request({caseId,revision,bundle,requestI
      (p.landUse?'; НТП '+p.landUse:''),
    status:'established',sourceId:p.sourceId,sourceLocation:'ПИ MASTER/Етап 3',
    description:'Кадастрален и административен контекст'})),
+  ...['ЗЗ','ЗТ'].flatMap(kind=>spatial?.sourceId==='PI_MASTER_VERIFIED_BROWSER_INDEX'
+   ?many(kind==='ЗЗ'?spatial.outsideZones:spatial.outsideProtectedTerritories)
+     .filter(id=>many(spatial.verifiedParcelIds).includes(id)).map((id,i)=>({
+       factId:'PI_MASTER_'+kind+'_'+(i+1),value:'За ПИ '+id+' няма отчетено пресичане със '+kind+'.',
+       status:'established',sourceId:spatial.sourceId,sourceLocation:'Служебна справка по кадастрален идентификатор',
+       description:'Проверка за пресичане по конкретен имот и слой'
+     }))
+   :[]),
   ...spatialFacts
  ];
  const supplied=many(bundle.facts).filter(x=>plain(x)&&nonempty(x.sourceId)&&nonempty(x.value))
