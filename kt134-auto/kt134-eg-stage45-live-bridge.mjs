@@ -61,7 +61,7 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
   async reviewOriginalPage({role,page}){
     const response=await fetchImpl(base+'/kt134/original-page-review',{
       method:'POST',headers:{Authorization:'Bearer '+accessToken,
-        'Content-Type':'application/pdf','X-KT134-Review-Role':role},
+        'Content-Type':page.contentType||'application/pdf','X-KT134-Review-Role':role},
       body:page.bytes
     });
     if(!response.ok)invalid('EG_ORIGINAL_PAGE_REVIEW_FAILED');
