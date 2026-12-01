@@ -1045,8 +1045,17 @@ async function handleExpertDecision(request,env){
   audit:{recorded:true,aiNotGivenVeto:true,legalApplicabilityAutomaticallyCertified:false}});
 }
 
+// Keep spatial findings available to the writer while retaining workflow status for expert review.
+function stage5RecipientCaseContext(caseContext){
+ if(!caseContext)return null;
+ const {pdf1Ref,pdf2Ref,gis,...facts}=caseContext;
+ if(!gis)return {...facts,gis:null};
+ const {pdf1Ref:gisPdf1Ref,pdf1Status,analysisMode,stage3Status,limitations,...spatialFacts}=gis;
+ return {...facts,gis:spatialFacts};
+}
+
 const STAGE5_WORD_TEMPLATE_INSTRUCTIONS =
- "Върни само същинския текст на писмото. Word бланката и модулът отделно оформят блока ДО / Възложител / Адрес, заглавието, реда Относно:, заключителното С уважение, датата и подписа. Не ги включвай и не добавяй заместители за тях. Обръщението към адресата може да бъде първият ред на текста. ПИ MASTER, PDF1 и валидирането в системата са служебни източници и действия на органа. Не ги изисквай от адресата, дори ако вътрешна бележка посочва липса на потвърден резултат от тях. Свери наличния резултат по преписката и разграничи липсваща служебна проверка от липсващо сведение, което възложителят трябва да представи. Ако проверката е непълна, запиши това отделно за експерта. В писмото посочи само конкретно относимите факти или документи, които следва да предостави адресатът според избраното действие.";
+ "Изложи от името на компетентния орган какво е установено, какви са относимите мотиви и какво съобщава или предприема органът по конкретното искане. Върни само същинския текст на писмото. Word бланката и модулът отделно оформят блока ДО / Възложител / Адрес, заглавието, реда Относно:, заключителното С уважение, датата и подписа. Не ги включвай и не добавяй заместители за тях. Обръщението към адресата може да бъде първият ред на текста. ПИ MASTER, PDF1 и валидирането в системата са служебни източници и действия на органа. Не ги изисквай от адресата, дори ако вътрешна бележка посочва липса на потвърден резултат от тях. Свери наличния резултат по преписката и разграничи липсваща служебна проверка от липсващо сведение, което възложителят трябва да представи. Ако проверката е непълна, запиши това отделно за експерта. В писмото посочи само конкретно относимите факти или документи, които следва да предостави адресатът според избраното действие.";
 
 function stripGeneratedStage5Closing(text){
  const lines=text.split(/\r?\n/u);
@@ -1195,7 +1204,7 @@ async function handleStage5Document(request,env){
          ].join("\n")},
          {role:"user",content:JSON.stringify({
            caseId:input.caseId,subject:input.subject,scope:input.scope,
-           parcels:input.parcelIds,caseContext:input.caseContext||null,
+           parcels:input.parcelIds,caseContext:stage5RecipientCaseContext(input.caseContext),
            verifiedLegalContext:{
              archiveExcerpts:Array.isArray(d.verifiedLegalExcerpts)?d.verifiedLegalExcerpts:[],
              qualificationRecord:input.qualificationRecord||null
@@ -1236,7 +1245,7 @@ async function handleStage5Document(request,env){
          if(generatedBody){
            const reviewed=await reviewStage5Body(env,{
              body:generatedBody,panelId:Number(match[1]),title,action:signedReviewerAction,
-             evidence:{caseContext:input.caseContext||null,legalExcerpts:d.verifiedLegalExcerpts||[],
+             evidence:{caseContext:stage5RecipientCaseContext(input.caseContext),legalExcerpts:d.verifiedLegalExcerpts||[],
                qualificationRecord:input.qualificationRecord||null,rows:disposition.rows}
            });
            documentReviewNotes=reviewed.notes;
