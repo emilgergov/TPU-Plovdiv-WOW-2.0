@@ -125,3 +125,67 @@ export function createKt134NativeOriginalReader({nativeFetch}={}){
   return sources;
  };
 }
+
+/** Expand one original at a time, keeping archive entry provenance. */
+export async function* readKt134OriginalDocuments(sources){
+ for(const source of sources){
+  const bytes=await source.read();
+  if(!/\.zip$/i.test(source.filename)){
+   yield {sourceId:source.id,filename:source.filename,bytes};
+   continue;
+  }
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const u16=i=>view.getUint16(i,true);
+  const u32=i=>view.getUint32(i,true);
+  let end=bytes.length-22;
+  const minEnd=Math.max(0,end-65535);
+  while(end>=minEnd&&(u32(end)!==0x06054b50||end+22+u16(end+20)!==bytes.length))end--;
+  if(end<minEnd||u16(end+4)||u16(end+6)||u16(end+8)!==u16(end+10))
+   problem('KT126_ORIGINAL_ZIP_INVALID');
+  const count=u16(end+10);
+  let cursor=u32(end+16);
+  if(cursor+u32(end+12)!==end)problem('KT126_ORIGINAL_ZIP_INVALID');
+  const decoder=new TextDecoder('utf-8',{fatal:true});
+  for(let index=0;index<count;index++){
+   if(cursor+46>end||u32(cursor)!==0x02014b50)problem('KT126_ORIGINAL_ZIP_INVALID');
+   const flags=u16(cursor+8),method=u16(cursor+10),packed=u32(cursor+20),size=u32(cursor+24);
+   const nameEnd=cursor+46+u16(cursor+28);
+   const next=nameEnd+u16(cursor+30)+u16(cursor+32);
+   const local=u32(cursor+42);
+   if(next>end||local+30>cursor||u32(local)!==0x04034b50)problem('KT126_ORIGINAL_ZIP_INVALID');
+   const filename=decoder.decode(bytes.subarray(cursor+46,nameEnd)).replace(/\\/g,'/');
+   const start=local+30+u16(local+26)+u16(local+28);
+   if(start+packed>cursor||!filename||filename.startsWith('/')||
+      filename.split('/').some(part=>part==='..'||part==='.')||filename.includes('\0'))
+    problem('KT126_ORIGINAL_ZIP_INVALID');
+   cursor=next;
+   if(filename.endsWith('/'))continue;
+   if(flags&1||![0,8].includes(method))problem('KT126_ORIGINAL_ZIP_UNSUPPORTED');
+   const compressed=bytes.subarray(start,start+packed);
+   if(method===0){
+    if(packed!==size)problem('KT126_ORIGINAL_SIZE_MISMATCH');
+    yield {sourceId:source.id,archive:source.filename,filename,bytes:compressed};
+    continue;
+   }
+   const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+   const reader=stream.getReader();
+   const chunks=[];
+   let length=0;
+   try{
+    for(;;){
+     const {done,value}=await reader.read();
+     if(done)break;
+     length+=value.byteLength;
+     if(length>size)problem('KT126_ORIGINAL_SIZE_MISMATCH');
+     chunks.push(value);
+    }
+   }finally{await reader.cancel().catch(()=>{});}
+   if(length!==size)problem('KT126_ORIGINAL_SIZE_MISMATCH');
+   const document=new Uint8Array(length);
+   let offset=0;
+   for(const chunk of chunks){document.set(chunk,offset);offset+=chunk.byteLength;}
+   yield {sourceId:source.id,archive:source.filename,filename,bytes:document};
+  }
+  if(cursor!==end)problem('KT126_ORIGINAL_ZIP_INVALID');
+ }
+}
