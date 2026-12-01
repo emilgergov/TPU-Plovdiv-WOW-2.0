@@ -58,6 +58,17 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
    return data;
  };
  return Object.freeze({
+  async reviewOriginalPage({role,page}){
+    const response=await fetchImpl(base+'/kt134/original-page-review',{
+      method:'POST',headers:{Authorization:'Bearer '+accessToken,
+        'Content-Type':'application/pdf','X-KT134-Review-Role':role},
+      body:page.bytes
+    });
+    if(!response.ok)invalid('EG_ORIGINAL_PAGE_REVIEW_FAILED');
+    const result=await response.json();
+    if(result?.role!==role)invalid('EG_ORIGINAL_PAGE_ROLE_MISMATCH');
+    return {...result,documentId:page.documentId,pageNumber:page.pageNumber};
+  },
   async invokeAuthor({caseId,revision,subject,evidence}){
     const stage4=stage4RequestFactory
       ?await stage4RequestFactory({caseId,revision,subject,evidence})
@@ -158,3 +169,4 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
   }
  });
 }
+
