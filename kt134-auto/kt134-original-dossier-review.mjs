@@ -119,11 +119,26 @@ async function reviewWorkbook({document,readWorkbook,reviewPage}){
  });
 }
 
-export async function reviewKt134Original({document,PDFDocument,readWorkbook,reviewPage}){
+export async function reviewKt134Original({document,PDFDocument,readWorkbook,decodeRaster,reviewPage}){
  const extension=document.filename.split('.').pop().toLowerCase();
  if(['xls','xlsx'].includes(extension)){
   if(typeof readWorkbook!=='function')throw dossierError('KT134_EXCEL_READER_UNAVAILABLE');
   return reviewWorkbook({document,readWorkbook,reviewPage});
+ }
+ if(['bmp','tif','tiff'].includes(extension)){
+  if(typeof decodeRaster!=='function')throw dossierError('KT134_RASTER_READER_UNAVAILABLE');
+  const {sourceId,entryIndex,filename,bytes}=document;
+  const documentId=JSON.stringify([sourceId,entryIndex??null,filename]);
+  const raster=decodeRaster(bytes,extension);
+  async function* pages(){
+   for(let index=0;index<raster.pageCount;index++){
+    yield {documentId,filename,pageNumber:index+1,contentType:'image/png',
+     bytes:raster.readPage(index)};
+   }
+  }
+  return reviewKt134OriginalDossier({
+   inventory:[{documentId,pageCount:raster.pageCount}],pages:pages(),reviewPage
+  });
  }
  if(!Object.hasOwn(originalReviewTypes,extension))
   throw dossierError('KT134_ORIGINAL_FORMAT_REVIEW_UNAVAILABLE');
