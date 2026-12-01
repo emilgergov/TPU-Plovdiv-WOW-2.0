@@ -70,26 +70,51 @@ async function reviewWorkbook({document,readWorkbook,reviewPage}){
  const {sourceId,entryIndex,filename,bytes}=document;
  const documentId=JSON.stringify([sourceId,entryIndex??null,filename]);
  const workbook=readWorkbook(bytes,{type:'array',dense:true,cellFormula:true,cellText:true});
- const sheets=workbook.SheetNames;
  const encoder=new TextEncoder();
- return reviewKt134OriginalDossier({
-  inventory:[{documentId,pageCount:sheets.length}],
-  pages:(function*(){
-   for(const [index,sheetName] of sheets.entries()){
-    const sheet=workbook.Sheets[sheetName];
-    const rows=[];
-    for(const [rowIndex,row] of (sheet['!data']||[]).entries()){
-     if(!row)continue;
-     const cells=[];
-     for(const [columnIndex,cell] of row.entries()){
-      if(cell)cells.push({column:columnIndex+1,value:cell.v,display:cell.w,formula:cell.f});
-     }
-     if(cells.length)rows.push({row:rowIndex+1,cells});
-    }
-    yield {documentId,filename,pageNumber:index+1,contentType:'text/plain',
-     bytes:encoder.encode(JSON.stringify({sheet:sheetName,rows}))};
+ const batches=[];
+ const maxBatchBytes=256*1024;
+ for(const sheetName of workbook.SheetNames){
+  const sheet=workbook.Sheets[sheetName];
+  let rows=[];
+  let size=encoder.encode(JSON.stringify({sheet:sheetName,rows:[]})).length;
+  function flush(){
+   batches.push(encoder.encode(JSON.stringify({sheet:sheetName,rows})));
+   rows=[];
+   size=encoder.encode(JSON.stringify({sheet:sheetName,rows:[]})).length;
+  }
+  const firstBatch=batches.length;
+  for(const [rowIndex,row] of (sheet['!data']||[]).entries()){
+   if(!row)continue;
+   let cells=[];
+   function queueCells(){
+    if(!cells.length)return;
+    const record={row:rowIndex+1,cells};
+    const bytes=encoder.encode(JSON.stringify(record)).length+1;
+    if(rows.length&&size+bytes>maxBatchBytes)flush();
+    rows.push(record);
+    size+=bytes;
+    cells=[];
    }
-  })(),
+   let rowBytes=0;
+   for(const [columnIndex,cell] of row.entries()){
+    if(!cell)continue;
+    const record={column:columnIndex+1,value:cell.v,display:cell.w,formula:cell.f};
+    const bytes=encoder.encode(JSON.stringify(record)).length+1;
+    if(cells.length&&rowBytes+bytes>maxBatchBytes/2){
+     queueCells();
+     rowBytes=0;
+    }
+    cells.push(record);
+    rowBytes+=bytes;
+   }
+   queueCells();
+  }
+  if(rows.length||batches.length===firstBatch)flush();
+ }
+ return reviewKt134OriginalDossier({
+  inventory:[{documentId,pageCount:batches.length}],
+  pages:batches.map((bytes,index)=>({documentId,filename,pageNumber:index+1,
+   contentType:'text/plain',bytes})),
   reviewPage
  });
 }
