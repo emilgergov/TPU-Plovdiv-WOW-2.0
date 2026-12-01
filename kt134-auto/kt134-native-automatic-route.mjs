@@ -267,11 +267,11 @@ const respond=(data,status=200)=>new Response(JSON.stringify(data),{
  'x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
 export function createKt134NativeAutomaticHandler({
  nativeFetch,nativeRpc,egWorkerBase,egAccessToken,PDFDocument,readWorkbook,decodeRaster,
- fetchImpl=fetch,
+ fetchImpl=fetch,piMasterFetch=fetch,
  wordBuilder=createKt134OfficialWordBuilder()
 }={}){
  if(typeof nativeFetch!=='function'||!s(egAccessToken)||!s(egWorkerBase)||
-    typeof fetchImpl!=='function'||typeof wordBuilder!=='function')
+    typeof fetchImpl!=='function'||typeof piMasterFetch!=='function'||typeof wordBuilder!=='function')
    err('KT134_NATIVE_AUTOMATIC_NOT_CONFIGURED');
  const read=createKt134NativeCaseReader({nativeFetch});
  const readOriginals=createKt134NativeOriginalReader({nativeFetch});
@@ -308,7 +308,7 @@ export function createKt134NativeAutomaticHandler({
     const record=o(response.record||response.item||response.registry||response.case);
     const revision=record.revision??response.revision;
     const proof=await authorize({request,caseId,revision});
-    return construct({response,normative,proof,fetchImpl});
+    return construct({response,normative,proof,fetchImpl:piMasterFetch});
    };
    const eg=createKt134EgStage45Bridge({
      workerBase:egWorkerBase,accessToken:egAccessToken,fetchImpl
