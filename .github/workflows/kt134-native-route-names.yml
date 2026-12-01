@@ -35,7 +35,8 @@ jobs:
             };
           });
           const readRoute=source.split('\n').filter(line=>/^\s*(?:const|let|var)\s+source2\s*=/.test(line)&&line.includes('registry')&&line.includes('part')).map(line=>line.trim()).slice(0,3);
-          fs.writeFileSync('kt134-auto/KT134_NATIVE_ROUTE_NAMES.json',JSON.stringify({paths,sourcePartSignatures,partRoutePatterns,sourceDispatch,readRoute,originalRouteFragments:[...new Set(source.match(/(?:source|original)[\\/](?:start|part|finish|download|file|read|manifest|metadata|status)|(?:download|original|getSource|readSource)[A-Z][A-Za-z0-9_]{2,45}/g)||[])].sort()},null,2));
+          const readContracts=source.split('\n').filter(line=>/function (?:getSourcePart|listSources)|(?:return|await)\s+(?:getSourcePart|listSources)\(/.test(line)).map(line=>line.trim()).filter(line=>line.length<220).slice(0,12);
+          fs.writeFileSync('kt134-auto/KT134_NATIVE_ROUTE_NAMES.json',JSON.stringify({paths,sourcePartSignatures,partRoutePatterns,sourceDispatch,readRoute,readContracts,originalRouteFragments:[...new Set(source.match(/(?:source|original)[\\/](?:start|part|finish|download|file|read|manifest|metadata|status)|(?:download|original|getSource|readSource)[A-Z][A-Za-z0-9_]{2,45}/g)||[])].sort()},null,2));
           console.log('Extracted '+paths.length+' non-secret route names');
           NODE
       - name: Save route names
