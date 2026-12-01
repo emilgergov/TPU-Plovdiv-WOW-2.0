@@ -3,6 +3,8 @@
  * This path has NO production D1, no browser-trusted evidence and no fake results.
  * Native KT125 must authenticate the cookie and enforce per-case ACL first.
  */
+import {createKt134NativeOriginalReader,readKt134OriginalDocuments} from './kt134-native-original-transport.mjs';
+import {reviewKt134PdfOriginal} from './kt134-original-dossier-review.mjs';
 import {createKt134NativeCaseReader} from './kt134-native-case-http.mjs';
 import {decodeKt126StoredSnapshot} from './kt134-kt126-snapshot-decoder.mjs';
 import {createKt134NativeCaseAuthorization} from './kt134-native-case-authorization.mjs';
@@ -264,7 +266,7 @@ const respond=(data,status=200)=>new Response(JSON.stringify(data),{
  status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store, private',
  'x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
 export function createKt134NativeAutomaticHandler({
- nativeFetch,nativeRpc,egWorkerBase,egAccessToken,
+ nativeFetch,nativeRpc,egWorkerBase,egAccessToken,PDFDocument,
  fetchImpl=fetch,
  wordBuilder=createKt134OfficialWordBuilder()
 }={}){
@@ -272,6 +274,7 @@ export function createKt134NativeAutomaticHandler({
     typeof fetchImpl!=='function'||typeof wordBuilder!=='function')
    err('KT134_NATIVE_AUTOMATIC_NOT_CONFIGURED');
  const read=createKt134NativeCaseReader({nativeFetch});
+ const readOriginals=createKt134NativeOriginalReader({nativeFetch});
  const authorize=createKt134NativeCaseAuthorization({nativeRpc});
  const getNormative=createKt134NormativeMasterLoader({egWorkerBase,fetchImpl});
  return async function handle(request){
@@ -321,7 +324,18 @@ export function createKt134NativeAutomaticHandler({
       const expected=preflight.evidence.map(x=>x.type+':'+x.digest).sort();
       if(JSON.stringify(fresh.bundle.receiptRefs.slice().sort())!==JSON.stringify(expected))
        err('KT134_CASE_EVIDENCE_CHANGED');
-      return fresh.bundle;
+      if(!PDFDocument)return fresh.bundle;
+      const originals=await readOriginals({request,caseId});
+      const originalReviews=[];
+      for await(const document of readKt134OriginalDocuments(originals)){
+       if(!/\.pdf$/i.test(document.filename))err('KT134_ORIGINAL_FORMAT_REVIEW_UNAVAILABLE');
+       const review=await reviewKt134PdfOriginal({
+        document,PDFDocument,reviewPage:eg.reviewOriginalPage
+       });
+       originalReviews.push({filename:document.filename,archive:document.archive??null,...review});
+      }
+      if(!originalReviews.length)err('EG_DOSSIER_EMPTY');
+      return {...fresh.bundle,originalReviews};
     },
     ...eg,buildDraftWord:wordBuilder,onProgress
    });
@@ -369,3 +383,4 @@ export function createKt134NativeAutomaticHandler({
   }});
  };
 }
+
