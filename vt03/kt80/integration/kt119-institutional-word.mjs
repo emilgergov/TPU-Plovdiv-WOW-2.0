@@ -1,6 +1,6 @@
 // Shared institutional Word renderer, extracted from the accepted KT119 layout.
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-export function renderInstitutionalWord({templateBytes,codec,parseXml,serializeXml,text,title:docTitle}){
+export function renderInstitutionalWord({templateBytes,codec,parseXml,serializeXml,text,title:docTitle,recipient:recipientDetails}){
  const lines=text.replace(/\r\n/g,'\n').split('\n');
  const subject=lines[0];
  if(!subject?.startsWith('Относно:'))throw Error('Липсва потвърден ред „Относно:“.');
@@ -122,7 +122,9 @@ export function renderInstitutionalWord({templateBytes,codec,parseXml,serializeX
  const recipientParty=allPar.find(p=>textIn(p).startsWith('Възложител:'));
  const recipientAddress=allPar.find(p=>textIn(p).startsWith('Адрес:'));
  if(!recipient||!recipientParty||!recipientAddress)throw Error('Липсват реквизити за адресата.');
- for(const para of [recipient,recipientParty,recipientAddress])replacePara(para,textIn(para));
+ replacePara(recipient,textIn(recipient));
+ replacePara(recipientParty,recipientDetails?.name?'Възложител: '+recipientDetails.name:textIn(recipientParty));
+ replacePara(recipientAddress,recipientDetails?.address?'Адрес: '+recipientDetails.address:textIn(recipientAddress));
  const subj=locate('{{SUBJECT}}'),title=locate('{{DOCUMENT_TITLE}}'),anchor=locate('{{BODY_ANCHOR}}');
  if(!subj||!title||!anchor)throw Error('Липсва динамичен раздел в бланката.');
  replacePara(subj,renderedSubject,true);replacePara(title,docTitle.toLocaleUpperCase('bg-BG'),false,true);

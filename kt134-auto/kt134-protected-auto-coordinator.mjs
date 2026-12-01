@@ -20,6 +20,23 @@ function receiptRefsMatch(preflight,ids) {
    ids.some(x=>typeof x!=='string')||JSON.stringify([...ids].sort())!==JSON.stringify(expected))
    error('EVIDENCE_MANIFEST_MISMATCH');
 }
+function recipientFromDocuments(documents){
+ const records=new Map();
+ for(const document of documents||[]){
+  const text=typeof document.text==='string'?document.text:'';
+  const names=[...text.matchAll(/^\s*Възложител\s*:\s*([^\r\n]+)$/gimu)].map(match=>match[1].trim());
+  const addresses=[...text.matchAll(/^\s*Адрес\s+(?:на\s+възложителя|за\s+кореспонденция)\s*:\s*([^\r\n]+)$/gimu)].map(match=>match[1].trim());
+  if(names.length!==1||!/[\p{L}]{2,}/u.test(names[0])||/^[хx\s_]+$/iu.test(names[0]))continue;
+  const name=names[0];
+  const entry=records.get(name)||new Set();
+  for(const address of addresses)if(address&&!/^[хx\s_]+$/iu.test(address))entry.add(address);
+  records.set(name,entry);
+ }
+ if(records.size!==1)return undefined;
+ const [[name,addresses]]=records;
+ return {name,address:addresses.size===1?[...addresses][0]:undefined};
+}
+
 export function createProtectedAutomaticCoordinator(adapters) {
  for(const name of ['loadProtectedContext','loadEvidenceBundle','invokeAuthor','invokeReviewer','generateStage5Draft','buildDraftWord'])
    requireAction(adapters,name);
@@ -127,7 +144,8 @@ export function createProtectedAutomaticCoordinator(adapters) {
      status:'draft',expertApproved:false,caseId,revision:preflight.case.revision,
      panelId:stage5.panelId,documentTitle:stage5.documentTitle,content:stage5.content
    });
-   const word=await adapters.buildDraftWord(draft);
+   const recipient=recipientFromDocuments(bundle.documents);
+   const word=await adapters.buildDraftWord(recipient?{...draft,recipient}:draft);
    if(!(word instanceof Uint8Array)||word.length<100)error('INVALID_DRAFT_WORD');
    adapters.onProgress?.({stage:5,percent:100,label:'Документът Word е генериран и проверен'});
    return Object.freeze({status:'draft_ready',caseId,revision:preflight.case.revision,

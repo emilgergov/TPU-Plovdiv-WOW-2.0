@@ -27,7 +27,7 @@ export const createKt134OfficialWordBuilder=()=>{
    else delete globalThis.window;
   }
   const contents=renderInstitutionalWord({
-   templateBytes,codec,text:draft.content.trim(),title:draft.documentTitle,
+   templateBytes,codec,text:draft.content.trim(),title:draft.documentTitle,recipient:draft.recipient,
    parseXml:xml=>new DOMParser().parseFromString(xml,'application/xml'),
    serializeXml:dom=>new XMLSerializer().serializeToString(dom)
   });
