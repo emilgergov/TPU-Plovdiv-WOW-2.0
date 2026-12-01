@@ -266,7 +266,7 @@ const respond=(data,status=200)=>new Response(JSON.stringify(data),{
  status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store, private',
  'x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
 export function createKt134NativeAutomaticHandler({
- nativeFetch,nativeRpc,egWorkerBase,egAccessToken,PDFDocument,
+ nativeFetch,nativeRpc,egWorkerBase,egAccessToken,PDFDocument,readWorkbook,
  fetchImpl=fetch,
  wordBuilder=createKt134OfficialWordBuilder()
 }={}){
@@ -329,7 +329,7 @@ export function createKt134NativeAutomaticHandler({
       const originalReviews=[];
       for await(const document of readKt134OriginalDocuments(originals)){
        const review=await reviewKt134Original({
-        document,PDFDocument,reviewPage:eg.reviewOriginalPage
+        document,PDFDocument,readWorkbook,reviewPage:eg.reviewOriginalPage
        });
        originalReviews.push({filename:document.filename,archive:document.archive??null,...review});
       }
