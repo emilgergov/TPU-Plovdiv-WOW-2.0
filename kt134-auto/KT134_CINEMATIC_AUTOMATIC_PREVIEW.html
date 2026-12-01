@@ -491,6 +491,12 @@ const gate=(text,cls)=>{const e=document.createElement('div');e.className=cls;e.
 gate('Вход','gate');for(let i=1;i<=5;i++)gate(String(i),'node');gate('Изход','gate');
 const tiles=[...stages.children],nodes=[...route.children].slice(1,6);
 const el=id=>document.getElementById(id);
+function showElapsed(started,status=''){
+ const seconds=Math.floor(Math.max(0,performance.now()-started)/1000);
+ const minutes=String(Math.floor(seconds/60)).padStart(2,'0');
+ const remainder=String(seconds%60).padStart(2,'0');
+ el('kt134-elapsed').textContent=(status?status+' · ':'')+'Изтекло време '+minutes+':'+remainder;
+}
 function render(n){tiles.forEach((x,i)=>x.className='stage '+(i<n?'done':i===n?'active':''));nodes.forEach((x,i)=>x.className='node '+(i<n?'done':i===n?'active':''));const pct=n*20;el('fill').style.width=pct+'%';el('kt134-percent').textContent=pct+'%';document.querySelector('.kt134-progress-track').setAttribute('aria-valuenow',String(pct));document.querySelector('.kt134-progress-track').classList.remove('waiting');}
 function realE1Progress(pct,label){
  const v=Math.max(0,Math.min(19,Math.round(pct)));
@@ -769,12 +775,15 @@ el('kt134-to-dashboard').addEventListener('click',()=>{
 el('start').addEventListener('click',async()=>{
  if(runBusy)return;
  runBusy=true;el('kt134-clear-screen').disabled=true;el('kt134-to-dashboard').disabled=true;
+ const started=performance.now();
+ showElapsed(started);
+ const elapsedTimer=setInterval(()=>showElapsed(started),1000);
  try{
  if(intakeMode==='new'){el('start').disabled=true;if(!(await registerNewCase())){syncStart();return;}}
  if(!context){syncStart();return;}el('start').disabled=true;el('error').hidden=true;
   if(intakeMode!=='new')render(0);
   awaitingUnreportedStages();
- el('subtitle').textContent='Анализът се изпълнява · изчаква се потвърден резултат от етапите';el('kt134-elapsed').textContent='Обработва…';
+ el('subtitle').textContent='Анализът се изпълнява · изчаква се потвърден резултат от етапите';
  try{
   const r=await fetch('/kt134/automatic/draft-events',{method:'POST',credentials:'same-origin',
    headers:{'Content-Type':'application/json'},body:JSON.stringify({caseId:context.caseId})});
@@ -823,7 +832,11 @@ el('start').addEventListener('click',async()=>{
   render(5);el('kt134-elapsed').textContent='Завършено';el('subtitle').textContent='Готов проект · очаква окончателно решение на експерта';
   el('output').classList.add('visible');el('download').disabled=false;
  }catch(e){document.querySelector('.kt134-progress-track').classList.remove('waiting');problem(e.message||'Неуспешно изпълнение');el('start').disabled=false}
- }finally{runBusy=false;el('kt134-clear-screen').disabled=false;el('kt134-to-dashboard').disabled=false;}
+ }finally{
+  clearInterval(elapsedTimer);
+  const status=el('kt134-elapsed').textContent;
+  showElapsed(started,['Завършено','Прекъснато'].includes(status)?status:'');
+  runBusy=false;el('kt134-clear-screen').disabled=false;el('kt134-to-dashboard').disabled=false;}
 });
 el('download').addEventListener('click',()=>{
  if(!word||!context)return;
