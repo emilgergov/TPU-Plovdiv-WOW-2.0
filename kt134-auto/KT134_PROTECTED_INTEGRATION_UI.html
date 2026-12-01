@@ -666,6 +666,7 @@ async function registerNewCase(){
   const name=newRegistered?.internalNumber||'';
   newStatus.textContent=(name?'Регистрирана преписка '+name+'. ':'')+
     (error.message||'Неуспешно въвеждане.');
+  problem(newStatus.textContent);
   // No new number is allocated on retry. Partial registration is
   // retained only for this browser session and only for the selected file.
   newSubmit.disabled=!authenticated;
