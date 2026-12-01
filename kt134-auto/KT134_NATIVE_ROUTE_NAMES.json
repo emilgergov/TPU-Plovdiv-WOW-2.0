@@ -57,6 +57,9 @@
       ]
     }
   ],
+  "readRoute": [
+    "const source2 = path3.match(/^\\/kt126\\/registry\\/([0-9a-f-]{36})\\/source(?:\\/([0-9a-f-]{36}))?(?:\\/(start|finish|part\\/(\\d+)))?$/i);"
+  ],
   "originalRouteFragments": [
     "getSourcePart",
     "originalCode",
