@@ -66,8 +66,40 @@ export const originalReviewTypes=Object.freeze({
  jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'
 });
 
-export async function reviewKt134Original({document,PDFDocument,reviewPage}){
+async function reviewWorkbook({document,readWorkbook,reviewPage}){
+ const {sourceId,entryIndex,filename,bytes}=document;
+ const documentId=JSON.stringify([sourceId,entryIndex??null,filename]);
+ const workbook=readWorkbook(bytes,{type:'array',dense:true,cellFormula:true,cellText:true});
+ const sheets=workbook.SheetNames;
+ const encoder=new TextEncoder();
+ return reviewKt134OriginalDossier({
+  inventory:[{documentId,pageCount:sheets.length}],
+  pages:(function*(){
+   for(const [index,sheetName] of sheets.entries()){
+    const sheet=workbook.Sheets[sheetName];
+    const rows=[];
+    for(const [rowIndex,row] of (sheet['!data']||[]).entries()){
+     if(!row)continue;
+     const cells=[];
+     for(const [columnIndex,cell] of row.entries()){
+      if(cell)cells.push({column:columnIndex+1,value:cell.v,display:cell.w,formula:cell.f});
+     }
+     if(cells.length)rows.push({row:rowIndex+1,cells});
+    }
+    yield {documentId,filename,pageNumber:index+1,contentType:'text/plain',
+     bytes:encoder.encode(JSON.stringify({sheet:sheetName,rows}))};
+   }
+  })(),
+  reviewPage
+ });
+}
+
+export async function reviewKt134Original({document,PDFDocument,readWorkbook,reviewPage}){
  const extension=document.filename.split('.').pop().toLowerCase();
+ if(['xls','xlsx'].includes(extension)){
+  if(typeof readWorkbook!=='function')throw dossierError('KT134_EXCEL_READER_UNAVAILABLE');
+  return reviewWorkbook({document,readWorkbook,reviewPage});
+ }
  if(!Object.hasOwn(originalReviewTypes,extension))
   throw dossierError('KT134_ORIGINAL_FORMAT_REVIEW_UNAVAILABLE');
  if(extension==='pdf')return reviewKt134PdfOriginal({document,PDFDocument,reviewPage});
