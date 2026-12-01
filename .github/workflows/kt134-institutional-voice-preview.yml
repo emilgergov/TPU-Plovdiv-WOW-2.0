@@ -38,7 +38,7 @@ jobs:
           node --test kt134-auto/kt134-eg-stage45-live-bridge.test.mjs
           node --test cloudflare/ai-author-v27/src/kt134-legal-disposition.test.mjs
           node --test cloudflare/ai-author-v27/src/kt134-reviewer-route-alignment.test.mjs
-          npm install --no-save --ignore-scripts --no-audit --no-fund fflate@0.8.2
+          npm install --no-save --ignore-scripts --no-audit --no-fund fflate@0.8.2 pdf-lib@1.17.1 https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
           node kt134-auto/kt134-build-acceptance-package.mjs
           node --test kt134-auto/kt134-official-word-builder.test.mjs
           npx --yes wrangler@4 deploy --config kt134-auto/wrangler.eg-staging.toml --dry-run --outdir /tmp/eg-test
