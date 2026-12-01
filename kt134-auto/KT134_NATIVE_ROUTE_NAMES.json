@@ -41,6 +41,7 @@
     "getSourcePart(args, part)",
     "getSourcePart(a, Number(source2[4])"
   ],
+  "partRoutePatterns": [],
   "originalRouteFragments": [
     "getSourcePart",
     "originalCode",
