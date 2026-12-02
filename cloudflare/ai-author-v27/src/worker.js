@@ -391,7 +391,15 @@ async function handleStage4Proposal(request,env){
   gisAnalysis:detail.gis||null,
   provenanceRule:"All document excerpts, semantic candidates and GIS previews require explicit individual verification. Do not promote them to established fact."};
  let lockedQualification=null,qualificationValidation=null,qualificationIssues=[];
- const qualificationSources=buildQualificationSources({subject:payload.subject,scope:payload.scope,confirmed,documents:sourceTexts,legalProvisions:verifiedLegalCorpus.legalProvisions});
+ // The original-page review can recover evidence absent from the stored OCR.
+ // Keep it attributed to its page and separate from established case facts.
+ const pageSources=Array.isArray(detail.originalReviews)?detail.originalReviews.flatMap(record=>
+  (Array.isArray(record?.author)?record.author:[]).filter(page=>
+   page?.status==="reviewed"&&Number.isSafeInteger(page.pageNumber)&&page.pageNumber>0&&text(page.findings,2500).trim())
+   .map(page=>({source:"Прочит на оригинал: "+text(record.filename,180)+", стр. "+page.pageNumber,
+    text:text(page.findings,2500)}))):[];
+ const qualificationSources=buildQualificationSources({subject:payload.subject,scope:payload.scope,confirmed,
+  documents:[...pageSources.slice(0,12),...sourceTexts],legalProvisions:verifiedLegalCorpus.legalProvisions});
  const exactSnippets=qualificationEvidenceOptions(qualificationSources);
  // KT124-R1: Explicit, archive-derived legal source IDs for each legal test.
  // This does NOT assign applicability/status or override validation.
@@ -830,16 +838,19 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
   if(payload.kt134AutomaticInterim===true){
     const getPanel=x=>Number(String(x||"").match(/ИЗБРАН\s+ПАНЕЛ\s*:\s*0?(\d{1,2})\b/iu)?.[1]||0);
     const assessedPanel=getPanel(finalDraft);
+    // Free GIS is a standalone tool and cannot complete the automatic procedure.
+    const proceduralCandidates=KT109_ROUTE_CATALOG.filter(route=>route.id!==15);
     const procedureEvidence=Array.isArray(detail?.procedureEvidence)?detail.procedureEvidence:[];
     let routeIssues=kt134ReviewerRouteIssues({
       panelId:assessedPanel,qualification:lockedQualification,
       qualificationValidated:qualificationValidation?.ok===true,
       procedureEvidence,caseDocuments:sourceTexts
     });
+    if(assessedPanel===15)routeIssues.push("KT134_FREE_GIS_IS_NOT_A_PROCEDURAL_PROPOSAL");
     if(routeIssues.length){
       // Only structurally available routes appear in the reviewer's selection
       // schema. This never chooses a route on behalf of the reviewer.
-      const candidateRoutes=KT109_ROUTE_CATALOG.filter(route=>
+      const candidateRoutes=proceduralCandidates.filter(route=>
         kt134ReviewerRouteIssues({
           panelId:route.id,qualification:lockedQualification,
           qualificationValidated:qualificationValidation?.ok===true,
@@ -916,8 +927,8 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
         }
       }catch{}
     }
-    if(routeIssues.includes("KT134_PANEL_04_EIA_APPLICABILITY_NOT_PROVEN"))
-      return expertPreview("Рецензията не установи основание за указания по ОВОС.",routeIssues,
+    if(routeIssues.some(issue=>issue==="KT134_PANEL_04_EIA_APPLICABILITY_NOT_PROVEN"||issue==="KT134_FREE_GIS_IS_NOT_A_PROCEDURAL_PROPOSAL"))
+      return expertPreview("Рецензията не върна обосновано предложение за процедура.",routeIssues,
        "independent_review",finalDraft,{reviewFindings:reviewerFindings,reviewVerdict:verdict,reviewed:true});
     if(routeIssues.length){
       reviewerRouteCorrections.push({from:assessedPanel,to:assessedPanel,
