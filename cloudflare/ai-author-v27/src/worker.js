@@ -419,7 +419,8 @@ async function handleStage4Proposal(request,env){
      body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",
     ...(env.KT134_STAGE45_MODEL==="gpt-6.2-sol"?{reasoning:{effort:"low"}}:{}),store:false,max_output_tokens:3900,
       text:{format:{type:"json_schema",name:"kt123_source_qualification",strict:true,schema:QUALIFICATION_SCHEMA}},
-      input:[{role:"system",content:QUALIFICATION_SYSTEM},
+      input:[{role:"system",content:QUALIFICATION_SYSTEM+(payload.kt134AutomaticInterim===true?
+       "\nЗа A2 по т. 10, буква „б“ оцени конкретния проект като цяло. За положителен извод обясни с проверен факт защо характерът и обхватът му отговарят на категорията за урбанизирано развитие. Само градското местоположение, новото строителство, обслужващите паркоместа и присъединяванията не са достатъчна мотивировка. Не приемай обслужващ елемент за самостоятелен обект без доказателство. Оцени ОС отделно от ОВОС. Не извеждай отрицателна приложимост само от непресичане или от липсващи данни.":"")},
        {role:"user",content:JSON.stringify({...qualificationInput,correctionIssues:issues})}]})
     });
     if(!response.ok)return null;
@@ -915,6 +916,9 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
         }
       }catch{}
     }
+    if(routeIssues.includes("KT134_PANEL_04_EIA_APPLICABILITY_NOT_PROVEN"))
+      return expertPreview("Рецензията не установи основание за указания по ОВОС.",routeIssues,
+       "independent_review",finalDraft,{reviewFindings:reviewerFindings,reviewVerdict:verdict,reviewed:true});
     if(routeIssues.length){
       reviewerRouteCorrections.push({from:assessedPanel,to:assessedPanel,
         unresolved:routeIssues});
