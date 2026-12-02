@@ -886,7 +886,8 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
               qualificationValidated:qualificationValidation?.ok===true,
               caseFacts:confirmed.slice(0,30),unconfirmedFacts:unresolved.slice(0,15),
               sourceDocuments:sourceTexts.slice(0,12).map(x=>({source:x.source,text:x.text.slice(0,1800)})),
-              procedureEvidence,candidateRoutes,
+              originalPageReviews:detail.originalReviews?.map(({filename,archive,reviewer})=>({filename,archive,pages:reviewer})),
+              gisEvidence:detail.gis||null,procedureEvidence,candidateRoutes,
               instruction:"Избери ЕДНО допустимо действие и мотив. Изведи само selectedPanel, action, reason, без нов пълен документ."
             })}]})
         });
@@ -911,10 +912,24 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
             // The reviewer chooses selectedPanel, action and reason. Only
             // the old contradictory action section is replaced; neither
             // the server nor a test fixture chooses the new panel.
-            const corrected=kt134ComposeAlignedReviewerDraft({
-              previousDraft:finalDraft,selectedPanel:routeId,
-              action:resolved.action,reason:resolved.reason
-            });
+            let corrected;
+            try{
+              corrected=kt134ComposeAlignedReviewerDraft({
+                previousDraft:finalDraft,selectedPanel:routeId,
+                action:resolved.action,reason:resolved.reason
+              });
+            }catch(error){
+              if(error.message!=="KT134_REVIEWER_DRAFT_SECTIONS_MISSING")throw error;
+              // A formatting defect in the old draft cannot discard a validated
+              // reviewer choice. Rebuild only from the actual corrected action.
+              corrected=[
+                "Фактическа основа\n"+payload.subject+"\n"+payload.scope,
+                "Нормативни предпоставки и граници на проверката\n"+resolved.reason.trim(),
+                "Мотивирано предложение\n"+resolved.action.trim(),
+                "Данни за експертна проверка\nПроверете фактическите и нормативните основания преди одобрение.",
+                "ИЗБРАН ПАНЕЛ: "+routeId+" — "+catalogTitle
+              ].join("\n\n");
+            }
             finalDraft=corrected;
             reviewerAction=resolved.action.trim();
             reviewerFindings.push("Рецензентът сам коригира избора на панел и мотивира конкретното допустимо действие.");
