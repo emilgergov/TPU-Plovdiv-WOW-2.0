@@ -865,9 +865,11 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
         "Панел №13 също не е универсален изход: ако има доказано основание за конкретно писмо или друго действие, предпочети неговия правилен панел.",
         "Списъкът candidateRoutes включва само структурно допустимите за настоящата преписка административни действия. Избери ЕДИН панел само от този списък; избери го въз основа на собствените си мотиви, а не чрез предварително предпочитание.",
         "Пиши на български. ВЪРНИ САМО три полета: selectedPanel (един от candidateRoutes), action (едно конкретно допустимо административно действие, съответстващо на панела) и reason (мотив, базиран на точен факт, законова предпоставка и източник). Не преразказвай целия документ; новото ти решение ще бъде вложено в същия проект.",
+        "В action започни с точното наименование title на избрания панел, след което посочи какво конкретно предстои по тази преписка. Ако нито една крайна процедура не е подкрепена, използвай допустима проверка на преписката само с конкретен нерешен въпрос, източник за проверката и последица за избора.",
         "В reason обясни с конкретен факт и нормативна предпоставка защо това действие е допустимо. Не твърди недоказана отрицателна приложимост или издаване на административен акт."
       ].join("\n");
-      try{
+      let correctionIssue="";
+      for(let attempt=0;attempt<2&&routeIssues.length;attempt++)try{
         const fix=await fetch("https://api.openai.com/v1/responses",{
           method:"POST",signal:controller.signal,
           headers:{"Authorization":"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
@@ -881,7 +883,7 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
             input:[{role:"system",content:system},{role:"user",content:JSON.stringify({
               subject:payload.subject,scope:payload.scope,
               currentDraft:finalDraft.slice(0,11500),
-              selectedPanel:assessedPanel,routeIssues,
+              selectedPanel:assessedPanel,routeIssues,correctionIssue,
               qualification:lockedQualification,
               qualificationValidated:qualificationValidation?.ok===true,
               caseFacts:confirmed.slice(0,30),unconfirmedFacts:unresolved.slice(0,15),
@@ -891,6 +893,7 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
               instruction:"Избери ЕДНО допустимо действие и мотив. Изведи само selectedPanel, action, reason, без нов пълен документ."
             })}]})
         });
+        correctionIssue="Предишният отговор не върна допустим панел, конкретно действие и мотив. Използвай само candidateRoutes и започни action с точното title.";
         if(fix.ok){
           const data=await fix.json();
           const raw=(data.output||[]).flatMap(x=>x.content||[])
@@ -940,7 +943,9 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
             verdict="revise";
           }
         }
-      }catch{}
+      }catch{
+        correctionIssue="Предишният отговор не беше четим. Върни само трите полета по схемата.";
+      }
     }
     if(routeIssues.some(issue=>issue==="KT134_PANEL_04_EIA_APPLICABILITY_NOT_PROVEN"||issue==="KT134_FREE_GIS_IS_NOT_A_PROCEDURAL_PROPOSAL"))
       return expertPreview("Рецензията не върна обосновано предложение за процедура.",routeIssues,
