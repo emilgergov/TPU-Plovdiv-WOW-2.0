@@ -46,6 +46,14 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
      // authorization headers, or the provider's error message to the browser.
      const stage=path==='/stage4-proposal'?'STAGE4':'STAGE5';
      const status=Number(response.status);
+     if(stage==='STAGE4'&&status===422&&data?.expertPreviewOnly===true){
+       const codes=Array.isArray(data.qualityIssues)?data.qualityIssues:[];
+       for(const code of ['REVIEW_UNAVAILABLE','REVIEW_UNREADABLE','INVALID_REVIEW',
+        'KT134_PANEL_04_EIA_APPLICABILITY_NOT_PROVEN','KT134_FREE_GIS_IS_NOT_A_PROCEDURAL_PROPOSAL']){
+         if(codes.includes(code))invalid('EG_STAGE4_'+code);
+       }
+       invalid('EG_STAGE4_EXPERT_REVIEW_REQUIRED');
+     }
      const cls=status===413?'PAYLOAD_TOO_LARGE':
        status===400?'INVALID_CONTRACT':
        status===401||status===403?'CREDENTIAL_REJECTED':
