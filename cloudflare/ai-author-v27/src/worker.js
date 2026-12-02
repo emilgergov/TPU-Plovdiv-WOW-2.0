@@ -1098,6 +1098,9 @@ function stripGeneratedStage5Closing(text){
    ?lines.slice(0,closing).join("\n").trim():text;
 }
 
+const STAGE5_AUTOMATIC_EVIDENCE_INSTRUCTIONS =
+ "Когато са относими към писмото, отрази проверените пространствени резултати за всеки имот и слой поотделно. Запис в gis.outsideZones или gis.outsideProtectedTerritories за идентификатор от gis.verifiedParcelIds означава липса на отчетено пресичане за този имот и съответния слой. Отдели този извод от непроверените трасета и имоти. Липсата на проверка за трасе не обезсилва проверката за площадката. Пространственото непресичане само по себе си не определя приложимостта на ОВОС. Ако квалификацията по приложение № 2 е изложена като предварителна, условна или непотвърдена, не давай безусловни указания за подаване на искане и плащане на такса по този ред.";
+
 const STAGE5_COMPLAINT_INSTRUCTIONS = [
  "В първия съдържателен абзац след обръщението отговори пряко на искането за преразглеждане: посочи какво е установил органът и какво предприема по искането според определеното действие. Формулирай пряко какво органът съобщава или предприема с този документ според определеното действие. Не замествай отговора с описание на целта на писмото, препоръка за общ комплект документи или обещание за бъдещо решение.",
  "Ако решението по същество остава открито, посочи конкретния неустановен факт и как той влияе на отговора. Спомени допълнителни данни само когато следват от определеното действие. Назови факта или документа и непълнотата, която той ще отстрани.",
@@ -1124,6 +1127,7 @@ async function reviewStage5Body(env,{body,panelId,title,action,evidence,signal})
      "Когато проектът иска вътрешна ГИС проверка или документ от адресата, преработи съответния мотив и искане. Запази самостоятелните искания, които следват от определеното действие и са подкрепени от установените липси.",
      "Премахни изцяло изреченията, които обосновават действие с вътрешен панел, етап или рецензия. Замени ги с конкретното действие на органа, ако е подкрепено от фактите и приложимата норма. Идентификаторът на имота е основание за служебна справка. Технически недостъпна служебна справка сама по себе си не е основание да се иска скица или координати от адресата.",
      "Съществени въпроси за решение на експерта запиши единствено в notes. Полето body съдържа само документа за адресата. Размерът, който получаваш, е за цялото писмо.",
+     ...(evidence.automatic?[STAGE5_AUTOMATIC_EVIDENCE_INSTRUCTIONS]:[]),
      ...(panelId===17?[STAGE5_COMPLAINT_INSTRUCTIONS]:[]),
      STAGE5_WORD_TEMPLATE_INSTRUCTIONS
     ].join("\n")},{role:"user",content:JSON.stringify({panelId,title,action,evidence,body})}]})
@@ -1223,6 +1227,7 @@ async function handleStage5Document(request,env){
          {role:"system",content:[
           "Състави проект на крайния административен документ за адресата от името на компетентния орган. Използвай точни формулировки според вида на документа и определеното действие. Изключи вътрешните преразкази и указанията към експерта. Указанията към адресата трябва да са конкретни и обосновани. Запази панела, фактите, степента на сигурност, правните основания и процедурния извод. Отбележи неустановеното с точни думи.",
           "Не копирай целия авторски текст или суровите рецензентски забележки. Не включвай технически кодове, имената на тестови валидатори или вътрешни процеси.",
+          STAGE5_AUTOMATIC_EVIDENCE_INSTRUCTIONS,
           ...((Number(match[1])===17)?[STAGE5_COMPLAINT_INSTRUCTIONS]:[]),
           STAGE5_WORD_TEMPLATE_INSTRUCTIONS,
           "Изложи фактите, мотивите и действието на органа според вида на документа.",
@@ -1287,7 +1292,7 @@ async function handleStage5Document(request,env){
          if(generatedBody){
            const reviewed=await reviewStage5Body(env,{
              body:generatedBody,panelId:Number(match[1]),title,action:signedReviewerAction,
-             evidence:{caseContext:stage5RecipientCaseContext(input.caseContext),legalExcerpts:d.verifiedLegalExcerpts||[],
+             evidence:{automatic:true,caseContext:stage5RecipientCaseContext(input.caseContext),legalExcerpts:d.verifiedLegalExcerpts||[],
               originalPageReviews:input.caseContext?.originalReviews?.map(({filename,archive,reviewer})=>({filename,archive,pages:reviewer})),
                qualificationRecord:input.qualificationRecord||null,rows:disposition.rows}
            });
