@@ -18,8 +18,8 @@ jobs:
            const response=await fetch(api+name,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
            if(!response.ok)throw Error('Source unavailable '+response.status);
            const source=(await response.text()).replace(/\\u([0-9a-f]{4})/gi,(_,hex)=>String.fromCharCode(parseInt(hex,16)));
-           for(const needle of ['Пълният документален текст надхвърля','Проект не е поискан','86400','88000','/module/vt03/kt80/integration/','MAX_STAGE4_BYTES']){
-            for(const m of [...source.matchAll(new RegExp(needle,'g'))].slice(0,8))console.log('BUDGET',name,needle,source.slice(m.index-140,m.index+150).replace(/\s+/g,' '));
+           for(const needle of ['Проект не е поискан','доказателственият пакет е твърде голям','payloadBytes','/kt126/author/']){
+            for(const m of [...source.matchAll(new RegExp(needle,'g'))].slice(0,8))console.log('BUDGET',name,needle,source.slice(m.index-1800,m.index+240).replace(/\s+/g,' '));
            }
           }
           JS
