@@ -18,6 +18,10 @@ jobs:
            const response=await fetch(base+name,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
            if(!response.ok)throw Error('Source unavailable '+response.status);
            const source=await response.text();
+           const decoded=source.replace(/\\u([0-9a-f]{4})/gi,(_,hex)=>String.fromCharCode(parseInt(hex,16)));
+           for(const needle of ['PDF прегледът не е зареден','pdfjsLib']){
+            for(const m of [...decoded.matchAll(new RegExp(needle,'g'))].slice(0,5))console.log('PDFBRANCH',decoded.slice(m.index-350,m.index+300).replace(/\s+/g,' '));
+           }
            console.log('PDFPATHS',name,JSON.stringify([...new Set((source.match(/(?:https?:\/\/[^\s"'<>]+|\/[\w./-]+)/g)||[]).filter(s=>/pdf\.min|pdf\.worker|pdfjs|\/kt126\/.*preview/i.test(s)))].slice(0,40)));
            for(const key of ['GlobalWorkerOptions','pdfjsLib','kt126/client.js']){
             const matches=[...source.matchAll(new RegExp(key.replaceAll('.','\\.'),'g'))].slice(0,15);
