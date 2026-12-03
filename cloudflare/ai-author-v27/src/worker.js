@@ -1,7 +1,7 @@
 import {originalReviewTypes} from '../../../kt134-auto/kt134-original-dossier-review.mjs';
 import {getLegalContext} from "./legal-v11-loader.mjs";
 import {createKt134Stage1LeadingHandler} from "./kt134-stage1-leading.mjs";
-import {kt134ReviewerRouteIssues,kt134ReviewerActionMatch,kt134ComposeAlignedReviewerDraft} from "./kt134-reviewer-route-alignment.mjs";
+import {kt134ReviewerRouteIssues,kt134ReviewerActionMatch} from "./kt134-reviewer-route-alignment.mjs";
 import {deriveKt134LegalDisposition,kt134DispositionTextIssues} from "./kt134-legal-disposition.mjs";
 import {KT109_ROUTE_CATALOG,KT109_ROUTE_BY_ID} from "./kt109-route-catalog.mjs";
 import {evaluateDraft} from "./kt123-decision-model.mjs";
@@ -928,27 +928,11 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
                panelId:routeId,documentTitle:catalogTitle,
                action:resolved.action,legalReadiness:candidateIssues
              })&&candidateIssues.length===0){
-            // The reviewer chooses selectedPanel, action and reason. Only
-            // the old contradictory action section is replaced; neither
-            // the server nor a test fixture chooses the new panel.
-            let corrected;
-            try{
-              corrected=kt134ComposeAlignedReviewerDraft({
-                previousDraft:finalDraft,selectedPanel:routeId,
-                action:resolved.action,reason:resolved.reason
-              });
-            }catch(error){
-              if(error.message!=="KT134_REVIEWER_DRAFT_SECTIONS_MISSING")throw error;
-              // A formatting defect in the old draft cannot discard a validated
-              // reviewer choice. Rebuild only from the actual corrected action.
-              corrected=[
-                "Фактическа основа\n"+payload.subject+"\n"+payload.scope,
-                "Нормативни предпоставки и граници на проверката\n"+resolved.reason.trim(),
-                "Мотивирано предложение\n"+resolved.action.trim(),
-                "Данни за експертна проверка\nПроверете фактическите и нормативните основания преди одобрение.",
-                "ИЗБРАН ПАНЕЛ: "+routeId+" — "+catalogTitle
-              ].join("\n\n");
-            }
+            const corrected=composeKt134CorrectedProposal({
+              subject:payload.subject,scope:payload.scope,confirmed,
+              qualification:qualificationValidation?.ok===true?lockedQualification:null,
+              panelId:routeId,title:catalogTitle,action:resolved.action,reason:resolved.reason
+            });
             finalDraft=corrected;
             reviewerAction=resolved.action.trim();
             reviewerFindings.push("Рецензентът сам коригира избора на панел и мотивира конкретното допустимо действие.");
@@ -1115,6 +1099,40 @@ function stage5ContainsInternalSpatialReferences(body){
  return /(?:\bpdf\s*[-–]?\s*[12]\b|(?:ПИ|PI)\s*[-–_]?\s*(?:MASTER|МАСТЕР))/iu.test(body);
 }
 
+function composeKt134CorrectedProposal({subject,scope,confirmed,qualification,panelId,title,action,reason}){
+ const labels={A1:"ПРИЛОЖЕНИЕ № 1 КЪМ ЗООС",A2:"ПРИЛОЖЕНИЕ № 2 КЪМ ЗООС",
+  OS1:"ЧЛ. 2, АЛ. 1 НАРЕДБА ЗА ОС",OS2:"ЧЛ. 2, АЛ. 2 НАРЕДБА ЗА ОС"};
+ const legalRows=(qualification?.tests||[]).map(row=>
+  labels[row.key]+": "+row.status+" — "+row.reason);
+ return [
+  ...legalRows,
+  "Фактическа основа\n"+subject+"\n"+scope+"\n"+
+   confirmed.filter(f=>f.factId.startsWith("PI_MASTER_")).map(f=>f.value).join("\n"),
+  "Нормативни предпоставки и граници на проверката\n"+reason.trim(),
+  "Мотивирано предложение\n"+action.trim(),
+  "Данни за експертна проверка\nПроверете основанията преди одобрение.",
+  "ИЗБРАН ПАНЕЛ: "+panelId+" — "+title
+ ].join("\n\n");
+}
+
+function stage5VerifiedParcelFindings(gis){
+ if(gis?.sourceId!=="PI_MASTER_VERIFIED_BROWSER_INDEX"||!Array.isArray(gis.verifiedParcelIds))return [];
+ const verified=new Set(gis.verifiedParcelIds.filter(id=>typeof id==="string"&&/^\d{5}\.\d+\.\d+$/u.test(id)));
+ const result=[];
+ for(const id of verified){
+  const layers=[];
+  if(Array.isArray(gis.outsideZones)&&gis.outsideZones.includes(id)&&
+     !gis.protectedZones?.some(row=>row.parcelId===id&&row.intersects===true))
+   layers.push("защитени зони");
+  if(Array.isArray(gis.outsideProtectedTerritories)&&gis.outsideProtectedTerritories.includes(id)&&
+     !gis.protectedAreas?.some(row=>row.parcelId===id&&row.intersects===true))
+   layers.push("защитени територии");
+  if(layers.length)result.push("При служебната справка за ПИ "+id+
+   " не е отчетено пресичане със "+layers.join(" или със ")+".");
+ }
+ return result;
+}
+
 function stage5ListCaseParcels(body,parcelIds){
  const ids=[...new Set((Array.isArray(parcelIds)?parcelIds:[])
    .filter(id=>typeof id==="string").map(id=>id.trim())
@@ -1259,7 +1277,9 @@ async function handleStage5Document(request,env){
    });
    const evaluationRule=disposition.recommendedNextStep;
    const proposedPanel=clean(input.selectedPanelLine);
-   const signedReviewerAction=clean(d.reviewerAction);
+   const signedReviewerAction=clean(d.reviewerAction)||
+    clean(d.reviewedText?.match(/(?:^|\n)Мотивирано предложение[ \t]*\n([\s\S]*?)(?=\n\s*(?:Данни за експертна проверка|ИЗБРАН ПАНЕЛ)|$)/iu)?.[1]);
+   const verifiedParcelFindings=stage5VerifiedParcelFindings(input.caseContext?.gis);
    const subject=clean(input.subject).replace(/[„“]/gu,"");
    // KT134: one coherent working draft, not a raw dump of reviewer findings.
    // The reviewer still proposes an action; the expert retains final authority.
@@ -1279,6 +1299,7 @@ async function handleStage5Document(request,env){
           "Състави проект на крайния административен документ за адресата от името на компетентния орган. Използвай точни формулировки според вида на документа и определеното действие. Изключи вътрешните преразкази и указанията към експерта. Указанията към адресата трябва да са конкретни и обосновани. Запази панела, фактите, степента на сигурност, правните основания и процедурния извод. Отбележи неустановеното с точни думи.",
           "Не копирай целия авторски текст или суровите рецензентски забележки. Не включвай технически кодове, имената на тестови валидатори или вътрешни процеси.",
           STAGE5_AUTOMATIC_EVIDENCE_INSTRUCTIONS,
+          "Когато verifiedParcelFindings е попълнено, не преразказвай тези конкретни пространствени резултати в писмото. Те ще бъдат включени дословно. Ако назовеш липса на проверка, уточни за кой отделен имот или трасе се отнася.",
           ...((Number(match[1])===17)?[STAGE5_COMPLAINT_INSTRUCTIONS]:[]),
           STAGE5_WORD_TEMPLATE_INSTRUCTIONS,
           "Изложи фактите, мотивите и действието на органа според вида на документа.",
@@ -1312,7 +1333,7 @@ async function handleStage5Document(request,env){
            legalPredicateDisposition:evaluationRule,
            formalDecisionReady:disposition.formalDecisionReady,
            physicalGap:disposition.physicalGap,
-           proposedDirection:proposedPanel,signedReviewerAction,
+           proposedDirection:proposedPanel,signedReviewerAction,verifiedParcelFindings,
            reviewedProposal:clean(d.reviewedText).slice(0,12000),
            reviewerArgumentNotes:reasons.slice(0,8),
            unresolvedQualityFlagsCount:issues.length,
@@ -1370,6 +1391,9 @@ async function handleStage5Document(request,env){
        clean(input.scope),
        signedReviewerAction
      ].filter(Boolean).join("\n\n");
+   }
+   for(const finding of verifiedParcelFindings){
+    if(!body.includes(finding))body+="\n\n"+finding;
    }
    body=stage5ListCaseParcels(body,input.parcelIds);
    const verifiedLocations=input.caseContext?.gis?.verifiedParcelIds;
