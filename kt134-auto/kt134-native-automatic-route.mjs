@@ -343,7 +343,7 @@ export function createKt134NativeAutomaticHandler({
   const sessionToken=request.headers.get('cookie');
   if(!sessionToken)return respond({error:'KT125_LOGIN_REQUIRED'},401);
   const run=async(onProgress,onActivity=()=>{})=>{
-   let phase='NORMATIVE_MASTER';
+   let phase='NORMATIVE_MASTER', documentIndex=0, reviewLocation=null;
    const activity=(code,label)=>{
     phase=code;
     onActivity(label);
@@ -376,9 +376,19 @@ export function createKt134NativeAutomaticHandler({
       const originalReviews=[];
       activity('ORIGINAL_DOCUMENT','Четене на оригиналите');
       for await(const document of readKt134OriginalDocuments(originals)){
-       activity('ORIGINAL_REVIEW','ЕГ Автор и рецензент проверяват оригиналите');
+       documentIndex++;
+       reviewLocation={document:documentIndex};
+       activity('ORIGINAL_PREPARATION','Подготовка на оригинал № '+documentIndex);
+       const reviewPage=async({role,page})=>{
+        reviewLocation={document:documentIndex,page:page.pageNumber,role};
+        activity('ORIGINAL_SERVICE','Оригинал № '+documentIndex+' · страница '+page.pageNumber+
+         ' · '+(role==='author'?'ЕГ Автор':'рецензент'));
+        const receipt=await eg.reviewOriginalPage({role,page});
+        activity('ORIGINAL_PREPARATION','Подготовка на оригинал № '+documentIndex);
+        return receipt;
+       };
        const review=await reviewKt134Original({
-        document,PDFDocument,readWorkbook,decodeRaster,reviewPage:eg.reviewOriginalPage
+        document,PDFDocument,readWorkbook,decodeRaster,reviewPage
        });
        originalReviews.push({filename:document.filename,archive:document.archive??null,...review});
        if(/\.docx$/i.test(document.filename)){
@@ -390,11 +400,13 @@ export function createKt134NativeAutomaticHandler({
          includeEntry:name=>name.startsWith('word/media/')
         })){
          const imageReview=await reviewKt134Original({
-          document:image,PDFDocument,readWorkbook,decodeRaster,reviewPage:eg.reviewOriginalPage
+          document:image,PDFDocument,readWorkbook,decodeRaster,reviewPage
          });
          originalReviews.push({filename:image.filename,archive:document.filename,...imageReview});
         }
        }
+       reviewLocation=null;
+       activity('ORIGINAL_DOCUMENT','Четене на оригиналите');
       }
       if(!originalReviews.length)err('EG_DOSSIER_EMPTY');
       return originalReviews;
@@ -452,7 +464,11 @@ export function createKt134NativeAutomaticHandler({
      error.code:'KT134_'+phase+'_UNAVAILABLE';
    const status=code==='KT125_LOGIN_REQUIRED'?401:
     ['KT125_CASE_ACCESS_DENIED','KT125_CASE_EDIT_ACCESS_NOT_VERIFIED'].includes(code)?403:422;
-   return respond({error:code,phase},status);
+   const kind=['TypeError','RangeError','SyntaxError','AbortError','TimeoutError'].includes(error?.name)?error.name:undefined;
+   if(phase.startsWith('ORIGINAL_'))console.warn('KT134 original review stopped',{
+    code,phase,kind,reviewLocation
+   });
+   return respond({error:code,phase,...(reviewLocation?{reviewLocation}:{})},status);
   }
   };
   if(!streaming)return run(()=>{});
