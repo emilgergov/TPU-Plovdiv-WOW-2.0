@@ -22,7 +22,7 @@ jobs:
           if (!token) throw new Error('Configured Cloudflare credential unavailable');
           const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
           const migrations='cloudflare/kt125-access/schema/';
-          for (const name of (await fs.readdir(migrations)).filter(n=>/^00[1-8]_.*[.]sql$/.test(n)).sort()) {
+          for (const name of (await fs.readdir(migrations)).filter(n=>/^00[7-8]_.*[.]sql$/.test(n)).sort()) {
             const sql=await fs.readFile(migrations+name,'utf8');
             if (/\b(?:DROP\s|TRUNCATE\s)/i.test(sql.replace(/^\s*--.*$/gm,''))) throw new Error('Migration requires review: '+name);
             const response=await fetch(endpoint,{method:'POST',headers,body:JSON.stringify({sql})});
