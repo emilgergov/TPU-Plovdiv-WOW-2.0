@@ -138,7 +138,24 @@ function makeReceipt(caseId,type,sourceId,digest){
 }
 const PI_INDEX='https://emilgergov.github.io/TPU-Plovdiv-WOW-2.0/v26-test/gis-data/pi-master/browser-index/';
 const cadastralIds=text=>[...new Set(s(text).match(/\b\d{5}\.\d+\.\d+\b/gu)||[])];
-async function enrichWithPiMaster(c,fetchImpl){
+function agreedOriginalParcel(originalReviews){
+ const agreed=new Map();
+ const identifiesSite=text=>/(?:площадка(?:та)?|имот(?:ът|а)?\s+на\s+инвестиционното\s+предложение)/iu.test(text);
+ for(const document of originalReviews){
+  for(const page of document.author){
+   if(page.status!=='reviewed')continue;
+   const peer=document.reviewer.find(entry=>entry.pageNumber===page.pageNumber&&entry.status==='reviewed');
+   const authorIds=cadastralIds(page.findings);
+   const reviewerIds=cadastralIds(peer?.findings);
+   if(identifiesSite(page.findings)&&identifiesSite(peer?.findings)&&
+      authorIds.length===1&&reviewerIds.length===1&&authorIds[0]===reviewerIds[0]){
+    agreed.set(authorIds[0],{fileName:document.filename,pageNumber:page.pageNumber});
+   }
+  }
+ }
+ if(agreed.size===1)return [...agreed.entries()][0];
+}
+async function enrichWithPiMaster(c,fetchImpl,originalReviews=[]){
  if(c.gisMode==='contextual_skip'||c.gisMode==='required')return;
  const confirmed=c.state.parcelsConfirmed;
  const recorded=arr(Array.isArray(confirmed)?confirmed:o(confirmed).parcels)
@@ -149,7 +166,10 @@ async function enrichWithPiMaster(c,fetchImpl){
   /поземлен\s+имот\s+с\s+идентификатор\s*(?:[:№]\s*)?(?:ПИ\s*[:№]?\s*)?(\d{5}\.\d+\.\d+)\b/giu
  )].map(match=>match[1])))];
  const sketchPrimary=sketchIds.length===1&&(!scoped.length||scoped.includes(sketchIds[0]))?sketchIds:[];
- const ids=[...new Set(recorded.length?recorded:scoped.length===1?scoped:primary.length===1?primary:sketchPrimary)];
+ const [originalId,originalSource]=agreedOriginalParcel(originalReviews)||[];
+ const originalPrimary=originalId&&(!scoped.length||scoped.includes(originalId))?[originalId]:[];
+ const initialIds=recorded.length?recorded:scoped.length===1?scoped:primary.length===1?primary:sketchPrimary;
+ const ids=initialIds.length?initialIds:originalPrimary;
  if(!ids.length)return;
  const signal=AbortSignal.timeout(12000);
  const get=async name=>{
@@ -186,8 +206,11 @@ async function enrichWithPiMaster(c,fetchImpl){
   const incomplete=verified.length!==ids.length||scopeStatus==='primary_parcel_only';
   c.gisMode='spatial_review';
   c.gisReviewReason='Служебна справка за пресичане със ЗЗ и ЗТ по кадастрален идентификатор. Резултатът важи за проверените имоти и не установява близост или въздействие.';
+  if(!initialIds.length&&originalSource&&verified.includes(originalId))
+   c.gisReviewReason+=' Площадката е разпозната при съвпадащ прочит на оригинала ('+originalSource.fileName+', стр. '+originalSource.pageNumber+').';
   c.gisEvidenceIssues=incomplete?['PI_MASTER_SCOPE_PARTIALLY_VERIFIED']:['PI_MASTER_INTERSECTION_CHECK_ONLY'];
   c.gis={sourceId,verifiedParcelIds:verified,parcelScopeStatus:scopeStatus,
+   ...(!initialIds.length&&originalSource&&verified.includes(originalId)?{originalParcelSource:originalSource}:{}),
    candidateParcelIds:ids.filter(id=>!verified.includes(id)),
    protectedZones:found.flatMap(row=>facts(row,'zz')),
    protectedAreas:found.flatMap(row=>facts(row,'zt')),
@@ -199,16 +222,16 @@ async function enrichWithPiMaster(c,fetchImpl){
  }
 }
 
-async function construct({response,normative,proof,fetchImpl}){
+async function construct({response,normative,proof,fetchImpl,originalReviews}){
  const original=o(response);
  const decoded=await decodeKt126StoredSnapshot(o(original.state));
  const d=selectPayload({...original,state:decoded});
  const principal=requirePrincipal({proof,record:d.record});
  const c=confirmedSources(d);
- await enrichWithPiMaster(c,fetchImpl);
+ await enrichWithPiMaster(c,fetchImpl,originalReviews);
  const sourceDigest=await hash({caseId:c.caseId,revision:c.revision,
   docs:c.docs,record:c.record,subject:c.subject,scope:c.scope,
-  dossierReview:c.dossierReview});
+  dossierReview:c.dossierReview,originalReviews});
  const piDigest=await hash({caseId:c.caseId,revision:c.revision,piMaster:c.piMaster,
   parcels:c.parcels,gis:c.gis,gisMode:c.gisMode,gisSkipReason:c.gisSkipReason,
   gisReviewReason:c.gisReviewReason,gisEvidenceIssues:c.gisEvidenceIssues});
@@ -259,7 +282,7 @@ async function construct({response,normative,proof,fetchImpl}){
      (fileName&&x.fileName===fileName)))return {};
    return {sourceId,fileName,reasoning:s(d.reasoning||d.reason)};
   })(),
-  facts:[],procedureEvidence:[],dossierReview:c.dossierReview
+  facts:[],procedureEvidence:[],dossierReview:c.dossierReview,originalReviews
  };
  return {ctx,bundle};
 }
@@ -303,29 +326,12 @@ export function createKt134NativeAutomaticHandler({
   const run=async(onProgress)=>{
    try{
    const normative=await getNormative();
-   const load=async()=>{
-    const raw=await read({request,caseId});
-    const response=raw.state;
-    const record=o(response.record||response.item||response.registry||response.case);
-    const revision=record.revision??response.revision;
-    const proof=await authorize({request,caseId,revision});
-    return construct({response,normative,proof,fetchImpl:piMasterFetch});
-   };
    const eg=createKt134EgStage45Bridge({
      workerBase:egWorkerBase,accessToken:egAccessToken,fetchImpl
    });
-   const coordinator=createProtectedAutomaticCoordinator({
-    loadProtectedContext:async()=> (await load()).ctx,
-    loadEvidenceBundle:async({preflight})=>{
-      const fresh=await load();
-      if(fresh.ctx.caseRecord.id!==preflight.case.caseId||
-       fresh.ctx.caseRecord.revision!==preflight.case.revision||
-       fresh.ctx.principal.userId!==preflight.principalId)
-       err('KT134_CASE_CHANGED');
-      const expected=preflight.evidence.map(x=>x.type+':'+x.digest).sort();
-      if(JSON.stringify(fresh.bundle.receiptRefs.slice().sort())!==JSON.stringify(expected))
-       err('KT134_CASE_EVIDENCE_CHANGED');
-      if(!PDFDocument)return fresh.bundle;
+   let originalEvidence;
+   const loadOriginalEvidence=async()=>{
+      if(!PDFDocument)return [];
       const originals=await readOriginals({request,caseId});
       const originalReviews=[];
       for await(const document of readKt134OriginalDocuments(originals)){
@@ -349,7 +355,31 @@ export function createKt134NativeAutomaticHandler({
        }
       }
       if(!originalReviews.length)err('EG_DOSSIER_EMPTY');
-      return {...fresh.bundle,originalReviews};
+      return originalReviews;
+   };
+   const load=async()=>{
+    const raw=await read({request,caseId});
+    const response=raw.state;
+    const record=o(response.record||response.item||response.registry||response.case);
+    const revision=record.revision??response.revision;
+    const proof=await authorize({request,caseId,revision});
+    if(!originalEvidence)originalEvidence={revision:String(revision),reviews:await loadOriginalEvidence()};
+    if(originalEvidence.revision!==String(revision))err('KT134_CASE_CHANGED');
+    return construct({response,normative,proof,fetchImpl:piMasterFetch,originalReviews:originalEvidence.reviews});
+   };
+   const coordinator=createProtectedAutomaticCoordinator({
+    loadProtectedContext:async()=> (await load()).ctx,
+    loadEvidenceBundle:async({preflight})=>{
+      const fresh=await load();
+      if(fresh.ctx.caseRecord.id!==preflight.case.caseId||
+       fresh.ctx.caseRecord.revision!==preflight.case.revision||
+       fresh.ctx.principal.userId!==preflight.principalId)
+       err('KT134_CASE_CHANGED');
+      const expected=preflight.evidence.map(x=>x.type+':'+x.digest).sort();
+      if(JSON.stringify(fresh.bundle.receiptRefs.slice().sort())!==JSON.stringify(expected))
+       err('KT134_CASE_EVIDENCE_CHANGED');
+      if(!PDFDocument)return fresh.bundle;
+      return fresh.bundle;
     },
     ...eg,buildDraftWord:wordBuilder,onProgress
    });
