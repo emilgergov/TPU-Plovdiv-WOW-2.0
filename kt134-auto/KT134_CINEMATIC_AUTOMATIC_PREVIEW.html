@@ -798,6 +798,8 @@ el('start').addEventListener('click',async()=>{
        event.percent!==event.stage*20)return;
     render(event.stage);
     if(event.label)el('subtitle').textContent=event.label;
+   }else if(event.type==='activity'&&typeof event.label==='string'){
+    el('subtitle').textContent=event.label;
    }else if(event.type==='result'){
     final=event;streamFinished=true;
    }

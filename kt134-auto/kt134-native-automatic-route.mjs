@@ -342,18 +342,41 @@ export function createKt134NativeAutomaticHandler({
   const caseId=input.caseId;
   const sessionToken=request.headers.get('cookie');
   if(!sessionToken)return respond({error:'KT125_LOGIN_REQUIRED'},401);
-  const run=async(onProgress)=>{
+  const run=async(onProgress,onActivity=()=>{})=>{
+   let phase='NORMATIVE_MASTER';
+   const activity=(code,label)=>{
+    phase=code;
+    onActivity(label);
+   };
    try{
+   activity('NORMATIVE_MASTER','Зареждане на нормативния архив');
    const normative=await getNormative();
    const eg=createKt134EgStage45Bridge({
-     workerBase:egWorkerBase,accessToken:egAccessToken,fetchImpl
+     workerBase:egWorkerBase,accessToken:egAccessToken,
+     fetchImpl:async(target,options)=>{
+      if(!String(target).endsWith('/kt134/original-page-review'))return fetchImpl(target,options);
+      // A dropped connection or an explicitly unavailable gateway can be retried
+      // for this read-only page review without repeating intake or allocating a case.
+      let response;
+      try{response=await fetchImpl(target,options);}
+      catch(error){
+       if(!(error instanceof TypeError))throw error;
+       return fetchImpl(target,options);
+      }
+      if(![503,504].includes(response.status))return response;
+      await response.body?.cancel().catch(()=>{});
+      return fetchImpl(target,options);
+     }
    });
    let originalEvidence;
    const loadOriginalEvidence=async()=>{
       if(!PDFDocument)return [];
+      activity('ORIGINAL_STORE','Зареждане на оригиналните документи');
       const originals=await readOriginals({request,caseId});
       const originalReviews=[];
+      activity('ORIGINAL_DOCUMENT','Четене на оригиналите');
       for await(const document of readKt134OriginalDocuments(originals)){
+       activity('ORIGINAL_REVIEW','ЕГ Автор и рецензент проверяват оригиналите');
        const review=await reviewKt134Original({
         document,PDFDocument,readWorkbook,decodeRaster,reviewPage:eg.reviewOriginalPage
        });
@@ -377,6 +400,7 @@ export function createKt134NativeAutomaticHandler({
       return originalReviews;
    };
    const load=async()=>{
+    activity('CASE_CONTEXT','Зареждане на регистрираната преписка');
     const raw=await read({request,caseId});
     const response=raw.state;
     const record=o(response.record||response.item||response.registry||response.case);
@@ -384,6 +408,7 @@ export function createKt134NativeAutomaticHandler({
     const proof=await authorize({request,caseId,revision});
     if(!originalEvidence)originalEvidence={revision:String(revision),reviews:await loadOriginalEvidence()};
     if(originalEvidence.revision!==String(revision))err('KT134_CASE_CHANGED');
+    activity('EVIDENCE','Подготовка на доказателствата по преписката');
     return construct({response,normative,proof,fetchImpl:piMasterFetch,originalReviews:originalEvidence.reviews});
    };
    const coordinator=createProtectedAutomaticCoordinator({
@@ -400,7 +425,15 @@ export function createKt134NativeAutomaticHandler({
       if(!PDFDocument)return fresh.bundle;
       return fresh.bundle;
     },
-    ...eg,buildDraftWord:wordBuilder,onProgress
+    ...eg,
+    invokeAuthor:async input=>{
+     activity('AUTHOR','ЕГ Автор изготвя предложение');
+     return eg.invokeAuthor(input);
+    },
+    buildDraftWord:async input=>{
+     activity('WORD','Подготовка на Word проекта');
+     return wordBuilder(input);
+    },onProgress
    });
    const output=await coordinator.prepareDraft({authenticatedSession:'NATIVE_KT125_ACL',
     caseId});
@@ -416,10 +449,10 @@ export function createKt134NativeAutomaticHandler({
     expertApproved:false,requiresExpertConfirmation:true,finalDecision:null});
   }catch(error){
    const code=/^[A-Z0-9_]{4,85}$/.test(error?.code||'')?
-     error.code:'KT134_PROTECTED_DRAFT_UNAVAILABLE';
+     error.code:'KT134_'+phase+'_UNAVAILABLE';
    const status=code==='KT125_LOGIN_REQUIRED'?401:
     ['KT125_CASE_ACCESS_DENIED','KT125_CASE_EDIT_ACCESS_NOT_VERIFIED'].includes(code)?403:422;
-   return respond({error:code},status);
+   return respond({error:code,phase},status);
   }
   };
   if(!streaming)return run(()=>{});
@@ -433,7 +466,8 @@ export function createKt134NativeAutomaticHandler({
      if(closed)return;
      controller.enqueue(encoder.encode(JSON.stringify(event)+'\n'));
     };
-    run(({stage,percent,label})=>send({type:'progress',stage,percent,label}))
+    run(({stage,percent,label})=>send({type:'progress',stage,percent,label}),
+     label=>send({type:'activity',label}))
      .then(async response=>{
       const data=await response.json();
       send({type:'result',status:response.status,data});
