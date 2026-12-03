@@ -30,22 +30,23 @@ jobs:
             assert.equal([...text.matchAll(rule)].length,1,'Expected a unique production source anchor: '+pattern);
             return text.replace(rule,replacement);
           }
-          const [multipart,settings,deployments]=await Promise.all([call(),call('/settings'),call('/deployments')]);
+          const deployments=await call('/deployments');
           const old=deployments.deployments[0].versions;
           const live=old.filter(v=>v.percentage>0);
-          console.log('Current production traffic percentages: '+old.map(v=>v.percentage).join(', '));
-          assert.equal(live.length,1,'Production uses multiple live KT125 versions');
+          assert.equal(live.length,1);
           assert.equal(live[0].percentage,100);
-          const boundary=multipart.split(/\r?\n/,1)[0];
-          const files=boundary.startsWith('--')?multipart.split(boundary).flatMap(part=>{
-            const split=/\r?\n\r?\n/.exec(part);
-            if(!split)return [];
-            const header=part.slice(0,split.index);
-            if(!/content-disposition:/i.test(header)||/name="metadata"/i.test(header))return [];
-            return [part.slice(split.index+split[0].length).replace(/\r?\n$/,'')];
-          }):[multipart];
-          assert.equal(files.length,1,'Expected one self-contained KT125 module');
-          const source=files[0];
+          const baseVersion=live[0].version_id;
+          const active=await call('/versions/'+baseVersion);
+          const activeURL=url.replace('/workers/scripts/','/workers/workers/')+'/versions/'+baseVersion+'?include=modules';
+          const sourceResponse=await fetch(activeURL,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
+          const sourceJSON=await sourceResponse.json();
+          assert.ok(sourceResponse.ok&&sourceJSON.success,'Cloudflare active-version source returned '+sourceResponse.status);
+          const oldVersion=sourceJSON.result;
+          assert.equal(oldVersion.id,baseVersion);
+          const files=oldVersion.modules;
+          assert.equal(files?.length,1,'Expected a self-contained active KT125 module');
+          const source=Buffer.from(files[0].content_base64,'base64').toString('utf8');
+          const settings={bindings:active.resources.bindings,compatibility_date:oldVersion.compatibility_date,compatibility_flags:oldVersion.compatibility_flags||[]};
           const match=/async function saveArtifact\([\s\S]*?(?=\nasync function listArtifacts\()/.exec(source);
           assert.ok(match);
           let code=match[0];
