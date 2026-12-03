@@ -29,6 +29,80 @@ const json=(body,status=200)=>new Response(JSON.stringify(body),{
  'cache-control':'no-store','x-content-type-options':'nosniff',
  'x-frame-options':'DENY','referrer-policy':'no-referrer'}
 });
+const classicOrigin='https://kt133-tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev';
+const classicModulePath=/^\/module(?:\/|$)/;
+const classicRegistryPath=/^\/kt126\/registry(?:\/|$)/;
+function classicLocalTarget(value,base,previewQuery){
+ const target=new URL(value,base);
+ if(![classicOrigin,nativeOrigin].includes(target.origin))return null;
+ const {pathname,search,hash}=target;
+ if(pathname==='/auth/login')return '/auth/login'+previewQuery;
+ if(pathname==='/auth/logout')return '/auth/logout'+previewQuery;
+ if(pathname==='/member')return '/kt134/profile'+previewQuery;
+ if(pathname==='/'||pathname==='/module'||pathname==='/module/')
+  return '/kt134/dashboard'+previewQuery;
+ if(classicModulePath.test(pathname)||classicRegistryPath.test(pathname))
+  return pathname+search+hash;
+ return null;
+}
+async function serveClassic(request,url,env,previewQuery){
+ const read=request.method==='GET'||request.method==='HEAD';
+ if(!read&&(!classicRegistryPath.test(url.pathname)||
+    !['POST','PUT','PATCH','DELETE'].includes(request.method)))
+  return json({error:'METHOD_NOT_ALLOWED'},405);
+ if(!read&&(request.headers.get('Origin')!==url.origin||
+    request.headers.get('Sec-Fetch-Site')==='cross-site'))
+  return json({error:'ORIGIN_REJECTED'},403);
+ if(!env.KT133_CLASSIC?.fetch)return json({error:'KT133_CLASSIC_NOT_CONFIGURED'},503);
+ const cookie=request.headers.get('Cookie')||'';
+ const sessions=cookie.split(';').map(part=>part.trim())
+  .filter(part=>part.startsWith('__Host-wow-local='));
+ if(cookie.length>8000||sessions.length!==1){
+  if(classicRegistryPath.test(url.pathname))return json({error:'KT125_LOGIN_REQUIRED'},401);
+  return Response.redirect(new URL('/auth/login'+previewQuery,url),303);
+ }
+ const headers=new Headers();
+ for(const name of ['Accept','Content-Type','Range','If-Match','If-None-Match']){
+  const value=request.headers.get(name);
+  if(value!==null)headers.set(name,value);
+ }
+ headers.set('Cookie',sessions[0]);
+ if(!read){
+  headers.set('Origin',classicOrigin);
+  headers.set('Referer',classicOrigin+'/module/');
+ }
+ const target=classicOrigin+url.pathname+url.search;
+ let upstream;
+ try{
+  upstream=await env.KT133_CLASSIC.fetch(new Request(target,{
+   method:request.method,headers,body:read?undefined:request.body,redirect:'manual'
+  }));
+ }catch{return json({error:'KT133_CLASSIC_UNAVAILABLE'},503)}
+ const outgoing=new Headers(upstream.headers);
+ outgoing.set('Cache-Control','private, no-store');
+ outgoing.delete('Set-Cookie');
+ const location=outgoing.get('Location');
+ if(location){
+  let local;
+  try{local=classicLocalTarget(location,target,previewQuery)}catch{}
+  if(!local)return json({error:'KT133_CLASSIC_UNEXPECTED_REDIRECT'},502);
+  outgoing.set('Location',local);
+ }
+ const response=new Response(upstream.body,{status:upstream.status,headers:outgoing});
+ if(request.method!=='GET'||!upstream.ok||
+    !(outgoing.get('Content-Type')||'').includes('text/html'))return response;
+ const rewriter=new HTMLRewriter();
+ for(const [selector,attribute] of [['a[href]','href'],['form[action]','action'],
+    ['script[src]','src'],['link[href]','href'],['iframe[src]','src'],['img[src]','src']]){
+  rewriter.on(selector,{element(el){
+   const value=el.getAttribute(attribute);
+   if(!value||value.startsWith('#'))return;
+   const local=classicLocalTarget(value,target,previewQuery);
+   if(local)el.setAttribute(attribute,local);
+  }});
+ }
+ return rewriter.transform(response);
+}
 const entry=`<!doctype html><html lang="bg"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>КТ134 — защитен тестов вход</title>
 <style>body{font:15px/1.6 Verdana,Arial,sans-serif;background:#142c23;color:#f4e9c6;margin:0;padding:7vh 5vw}main{max-width:860px;margin:auto;background:#1d3b30;border:1px solid #a58535;border-radius:18px;padding:28px}h1{color:#e6c56e;font-size:23px}label,input,button{display:block;margin:14px 0}input{width:96%;padding:13px;font:inherit;border-radius:7px}button{padding:12px 22px;border:0;border-radius:8px;background:#e6c56e;color:#14251c;font-weight:bold;cursor:pointer}.note{color:#d4c699}a{color:#eed17f}pre{white-space:pre-wrap;word-break:break-word}</style></head><body><main><h1>КТ134 — проверка на защитената преписка</h1><p>Това е техническа проверка на съществуващия достъп КТ125. Окончателният автоматичен анализ и Word проект още не са публикувани на този екран.</p><p><a href="/auth/login">Вход със съществуващия профил КТ125</a> · <a href="/kt134/final-test">Автоматичен тест с петте гейта</a></p><label for="case">Уникален идентификатор на преписката (UUID)</label><input id="case" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off"><button id="check">Провери разрешения достъп</button><pre id="out" aria-live="polite"></pre><p class="note">Не въвеждайте пароли или документи в това поле. Не се извършва административно одобрение.</p></main><script>
 document.getElementById('check').onclick=async()=>{
@@ -51,6 +125,9 @@ export default {
   if(path==='/auth/login'||path==='/auth/logout'){
    if(!nativeFetch)return json({error:'KT125_NATIVE_NOT_CONFIGURED'},503);
    return createKt134NativeAuthProxy({nativeFetch})(request);
+  }
+  if(classicModulePath.test(path)||classicRegistryPath.test(path)){
+   return serveClassic(request,url,env,previewQuery);
   }
   // New dossier uses the SAME native KT126 sequence and original-file store
   // as classic E1. No parallel registry, no new identity architecture.
@@ -140,7 +217,8 @@ export default {
   }
   if(path==='/kt134/dashboard'){
    if(request.method!=='GET')return json({error:'METHOD_NOT_ALLOWED'},405);
-   return new Response(url.searchParams.get('preview')==='cinematic' ? visualDashboardUI : dashboardUI,{headers:{
+   const dashboard=cinematic?visualDashboardUI:dashboardUI;
+   return new Response(dashboard.replaceAll(classicOrigin+'/module/','/module/'),{headers:{
      'content-type':'text/html; charset=utf-8',
      'cache-control':'no-store, private','x-content-type-options':'nosniff',
      'referrer-policy':'no-referrer',

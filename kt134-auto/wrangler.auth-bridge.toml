@@ -30,6 +30,10 @@ entrypoint = "LocalAuthService"
 binding = "KT134_EG_NATIVE"
 service = "tpu-plovdiv-kt134-eg-test"
 
+[[services]]
+binding = "KT133_CLASSIC"
+service = "kt133-tpu-plovdiv-kt125-local-auth"
+
 [[rules]]
 type = "Text"
 globs = ["**/*.html"]
