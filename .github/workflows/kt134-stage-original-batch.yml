@@ -1,0 +1,100 @@
+name: Stage batched original reads on live KT125
+on:
+  push:
+    branches: [work/kt134-verified-package-test]
+    paths: ['.github/workflows/kt134-stage-original-batch.yml']
+permissions:
+  contents: read
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          import {writeFileSync} from 'node:fs';
+          const url='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/scripts/tpu-plovdiv-kt125-local-auth';
+          async function call(path='',options={}){
+            const r=await fetch(url+path,{...options,headers:{Authorization:'Bearer '+process.env.CF_TOKEN,...options.headers}});
+            if(!r.headers.get('content-type')?.includes('application/json')){assert.ok(r.ok,'Cloudflare '+r.status);return r.text();}
+            const payload=await r.json();
+            assert.ok(r.ok&&payload.success,'Cloudflare '+r.status+' '+JSON.stringify(payload.errors?.map(e=>[e.code,e.message])));
+            return payload.result;
+          }
+          function change(text,pattern,replacement){
+            const rule=typeof pattern==='string'?new RegExp(pattern.replace(/[.*+?^\$\{\}()|[\]\\]/g,'\\$&'),'g'):new RegExp(pattern.source,'g');
+            assert.equal([...text.matchAll(rule)].length,1,'Expected a unique production source anchor: '+pattern);
+            return text.replace(rule,replacement);
+          }
+          const deployments=await call('/deployments');
+          const old=deployments.deployments[0].versions;
+          const live=old.filter(v=>v.percentage>0);
+          assert.equal(live.length,1);
+          assert.equal(live[0].percentage,100);
+          const baseVersion=live[0].version_id;
+          const active=await call('/versions/'+baseVersion);
+          const activeURL=url.replace('/workers/scripts/','/workers/workers/')+'/versions/'+baseVersion+'?include=modules';
+          const sourceResponse=await fetch(activeURL,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
+          const sourceJSON=await sourceResponse.json();
+          assert.ok(sourceResponse.ok&&sourceJSON.success,'Cloudflare active-version source returned '+sourceResponse.status);
+          const oldVersion=sourceJSON.result;
+          assert.equal(oldVersion.id,baseVersion);
+          const files=oldVersion.modules;
+          assert.equal(files?.length,1,'Expected a self-contained active KT125 module');
+          const source=Buffer.from(files[0].content_base64,'base64').toString('utf8');
+          const settings={bindings:active.resources.bindings,compatibility_date:oldVersion.compatibility_date,compatibility_flags:oldVersion.compatibility_flags||[]};
+          const route=/const row = await getSourcePart\((\w+), Number\((\w+)\[4\]\)\);/g;
+          const matches=[...source.matchAll(route)];
+          assert.equal(matches.length,1,'Expected one original-part GET handler');
+          const [,argsName,routeName]=matches[0];
+          const addition=[
+            'const rawCount = new URL(request.url).searchParams.get("count");',
+            '        if (rawCount !== null) {',
+            '          const count = Number(rawCount), first = Number('+routeName+'[4]);',
+            '          if (!Number.isSafeInteger(count) || count < 1 || count > 16 || !Number.isSafeInteger(first) || first < 0)',
+            '            return registryJson({ error: "INVALID_ORIGINAL_PART_RANGE" }, 400);',
+            '          const file = await sourceInfo('+argsName+');',
+            '          if (!file?.complete) return registryJson({ error: "ORIGINAL_NOT_AVAILABLE" }, 403);',
+            '          if (first + count > file.parts) return registryJson({ error: "INVALID_ORIGINAL_PART_RANGE" }, 416);',
+            '          const rows = (await db.prepare("SELECT part,bytes FROM kt126_chunks WHERE case_id=? AND source_id=? AND part>=? AND part<? ORDER BY part").bind('+argsName+'.caseId, file.source_id, first, first + count).all()).results || [];',
+            '          if (rows.length !== count || rows.some((row, i) => row.part !== first + i || !row.bytes?.length))',
+            '            return registryJson({ error: "ORIGINAL_PARTS_INCOMPLETE" }, 409);',
+            '          const pieces = rows.map(row => new Uint8Array(row.bytes));',
+            '          const length = pieces.reduce((sum, part) => sum + part.byteLength, 0);',
+            '          if (length > 16 * 256 * 1024) return registryJson({ error: "INVALID_ORIGINAL_PART_SIZE" }, 409);',
+            '          const bytes = new Uint8Array(length);',
+            '          let offset = 0;',
+            '          for (const piece of pieces) { bytes.set(piece, offset); offset += piece.byteLength; }',
+            '          return new Response(bytes, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src \\'none\\'", "X-KT126-Part-Count": String(count) } });',
+            '        }'
+          ].join('\n');
+          const patched=source.replace(route,(original)=>addition+'\n        '+original);
+          const filename='kt125-word-compatible.mjs';
+          writeFileSync('/tmp/'+filename,patched);
+          execFileSync(process.execPath,['--check','/tmp/'+filename]);
+          const configuration={};
+          for(const key of ['compatibility_date','compatibility_flags','limits','placement']) {
+            if(oldVersion[key]!=null)configuration[key]=oldVersion[key];
+          }
+          const uploadURL=url.replace('/workers/scripts/','/workers/workers/')+'/versions?deploy=false';
+          const stage=await fetch(uploadURL,{method:'POST',headers:{Authorization:'Bearer '+process.env.CF_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({
+            ...configuration,
+            main_module:files[0].name,
+            modules:[{name:files[0].name,content_type:files[0].content_type,content_base64:Buffer.from(patched).toString('base64')}],
+            bindings:settings.bindings.map(({name})=>({name,type:'inherit',version_id:baseVersion}))
+          })});
+          const staged=await stage.json();
+          assert.ok(stage.ok&&staged.success,'Exact version upload '+stage.status+' '+JSON.stringify(staged.errors?.map(e=>[e.code,e.message])));
+          const uploaded=staged.result;
+          assert.ok(uploaded.id);
+          const verify=await call('/versions/'+uploaded.id);
+          const bindingKeys=x=>x.map(({name,type,text,id,namespace_id,service,entrypoint})=>JSON.stringify([name,type,text,id,namespace_id,service,entrypoint])).sort();
+          assert.ok(JSON.stringify(bindingKeys(verify.resources.bindings))===JSON.stringify(bindingKeys(settings.bindings)),'An active binding configuration changed');
+          const current=(await call('/deployments')).deployments[0].versions;
+          assert.deepEqual(current,old);
+          console.log(JSON.stringify({stagedVersion:uploaded.id,rollbackVersion:live[0].version_id,bindingsVerified:settings.bindings.length}));
+          JS
