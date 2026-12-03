@@ -19,7 +19,7 @@ jobs:
           const fallback='https://kt133-tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev';
           const url='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/scripts/tpu-plovdiv-kt125-local-auth';
           const baseline='447c1bde-3751-4dc0-a516-9c1f1c40ee29';
-          const candidate='44f01310-29b5-4c0c-b5bc-3ffe879b0a4c';
+          const candidate='905e7db1-da8c-4709-9243-7f7c5822621e';
           async function call(path,options={}){
             const r=await fetch(url+path,{...options,headers:{Authorization:'Bearer '+process.env.CF_TOKEN,...options.headers}});
             const payload=await r.json();
