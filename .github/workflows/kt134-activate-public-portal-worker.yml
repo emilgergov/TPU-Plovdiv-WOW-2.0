@@ -24,9 +24,9 @@ jobs:
           set -euo pipefail
           api=https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts
           auth=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")
-          curl -fsS "${auth[@]}" "$api/tpu-plovdiv-kt125-local-auth/deployments" | jq -e '.result.deployments[0].versions | any(.version_id == "905e7db1-da8c-4709-9243-7f7c5822621e" and .percentage == 100)' >/dev/null
+          curl -fsS "${auth[@]}" "$api/tpu-plovdiv-kt125-local-auth/deployments" | jq -e '.result.deployments[0].versions | any(.version_id == "c4a94a91-0774-4022-8d9c-374f5a08b6e6" and .percentage == 100)' >/dev/null
           package=kt134-auto/public-release/kt134-public-package.tar.gz
-          echo "855d5b4cd3f1b93ed7592dbb97c6e762f6559018331b600fd1c562d23f93a1bb  $package" | sha256sum --check
+          echo "3284fac38613d097e0f3c6d52c5a466311597c51fbca9dd56d2c107597facd51  $package" | sha256sum --check
           work="$RUNNER_TEMP/kt134-public"
           mkdir -p "$work"
           tar --extract --gzip --file "$package" --directory "$work" --no-same-owner --no-same-permissions
