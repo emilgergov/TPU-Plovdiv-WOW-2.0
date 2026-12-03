@@ -14,7 +14,7 @@ jobs:
         run: |
           node --input-type=module <<'JS'
           const api='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/scripts/';
-          for(const name of ['kt133-tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt125-local-auth','tpu-plovdiv-ai-author-v27']){
+          for(const name of ['kt133-tpu-plovdiv-kt125-local-auth','kt132-tpu-plovdiv-kt125-local-auth','kt131-tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt125-local-auth','tpu-plovdiv-ai-author-v27']){
            const response=await fetch(api+name,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
            if(!response.ok)throw Error('Source unavailable '+response.status);
            const meta=await fetch(api+name+'/settings',{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
@@ -26,7 +26,7 @@ jobs:
             if(!response.ok)throw Error('Version inventory unavailable '+response.status);
             const result=(await response.json()).result;
             const versions=result.deployments?.[0]?.versions||result.items||result;
-            console.log('VERSIONS',name,suffix,JSON.stringify(versions.map(x=>x.version_id||x.id)));
+            console.log('VERSIONS',name,suffix,JSON.stringify(versions.map(x=>({id:x.version_id||x.id,percentage:x.percentage}))));
            }
            if(name==='tpu-plovdiv-ai-author-v27'){
             const pin='e3d45bbb-2d27-4c3b-a992-f924d0784b38';
