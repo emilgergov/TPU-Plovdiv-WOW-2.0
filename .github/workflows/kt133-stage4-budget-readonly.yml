@@ -28,6 +28,19 @@ jobs:
             const versions=result.deployments?.[0]?.versions||result.items||result;
             console.log('VERSIONS',name,suffix,JSON.stringify(versions.map(x=>x.version_id||x.id)));
            }
+           if(name==='tpu-plovdiv-ai-author-v27'){
+            const pin='e3d45bbb-2d27-4c3b-a992-f924d0784b38';
+            for(const suffix of ['', '/content','?include=modules']){
+             const pinned=await fetch(api+name+'/versions/'+pin+suffix,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
+             const type=pinned.headers.get('content-type');
+             let keys=[];
+             if(type?.includes('json')){
+              const body=await pinned.json();keys=Object.keys(body.result||{});
+              if(body.result?.resources)keys.push(...Object.keys(body.result.resources).map(k=>'resource:'+k));
+             }else await pinned.body?.cancel();
+             console.log('PIN_CONTENT',suffix,pinned.status,type,JSON.stringify(keys));
+            }
+           }
            const source=(await response.text()).replace(/\\u([0-9a-f]{4})/gi,(_,hex)=>String.fromCharCode(parseInt(hex,16)));
            for(const needle of []){
             for(const m of [...source.matchAll(new RegExp(needle,'g'))].slice(0,8))console.log('BUDGET',name,needle,source.slice(m.index-70,m.index+2500).replace(/\s+/g,' '));
