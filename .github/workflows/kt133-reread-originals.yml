@@ -1,0 +1,97 @@
+name: Restore OCR for registered KT133 originals
+on:
+  push:
+    branches: [kt134-stage5-institutional-voice]
+    paths: ['.github/workflows/kt133-reread-originals.yml']
+permissions: {}
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Patch the existing gateway and verify
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {writeFileSync} from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          const url='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/scripts/kt133-tpu-plovdiv-kt125-local-auth';
+          async function call(suffix='',options={}){
+           const r=await fetch(url+suffix,{...options,headers:{Authorization:'Bearer '+process.env.CF_TOKEN,...options.headers}});
+           assert.ok(r.ok,'Cloudflare '+r.status+' '+suffix);
+           if(!r.headers.get('content-type')?.includes('application/json'))return r.text();
+           const body=await r.json();assert.equal(body.success,true);return body.result;
+          }
+          const [multipart,settings,deployments]=await Promise.all([call(),call('/settings'),call('/deployments')]);
+          const old=deployments.deployments[0].versions.map(({version_id,percentage})=>({version_id,percentage}));
+          assert.equal(old.reduce((sum,v)=>sum+v.percentage,0),100);
+          const boundary=multipart.split(/\r?\n/,1)[0];
+          const modules=boundary.startsWith('--')?multipart.split(boundary).flatMap(part=>{
+           const match=/\r?\n\r?\n/.exec(part);
+           if(!match)return [];
+           const header=part.slice(0,match.index);
+           if(!/Content-Disposition:/i.test(header)||/name="metadata"/i.test(header))return [];
+           return [part.slice(match.index+match[0].length).replace(/\r?\n$/,'')];
+          }):[multipart];
+          assert.equal(modules.length,1);
+          const original=modules[0];
+          const anchor='const response=await __kt133Core.fetch(request,env,ctx);';
+          assert.equal(original.split(anchor).length,2);
+          const repair=String.raw`
+           if(request.method==='GET'&&response.ok&&/javascript|ecmascript/.test(response.headers.get('content-type')||'')){
+            const intakePath='/module/vt03/kt80/KT82_E01_SAFE_ZIP_INTAKE_V35.js';
+            if(u.pathname===intakePath||u.pathname==='/kt126/client.js'){
+             const source=await response.text();
+             let revised=source;
+             if(u.pathname===intakePath){
+              const rule=String.raw\`allowOcr:/уведомлен|uvedomlen|notification/i.test(item.name)||(!leading.size&&!all.size&&/\.pdf$/i.test(item.name))\`;
+              revised=source.replaceAll(rule,'allowOcr:true');
+             }else{
+              const cached=/restoredIntake:\s*\(\)\s*=>\s*restore\?\.state\?\.intake\s*\|\|\s*null/;
+              revised=source.replace(cached,()=>String.raw\`restoredIntake:()=>{
+               const intake=restore?.state?.intake;
+               if(!intake||restore.stage4||restore.stage5)return intake||null;
+               const seen=new Set((intake.document_texts||[]).filter(d=>String(d?.text||'').trim()).map(d=>d.source));
+               const missing=(intake.files||[]).some(f=>{
+                const name=f.name||f.filename||f.file||f.source||'';
+                return /\.pdf$/i.test(name)&&!seen.has(name);
+               });
+               return missing?null:intake;
+              }\`);
+             }
+             if(revised!==source){
+              const headers=new Headers(response.headers);
+              for(const name of ['Content-Length','Content-Encoding','ETag','Last-Modified'])headers.delete(name);
+              headers.set('Cache-Control','private, no-store');
+              return new Response(revised,{status:response.status,headers});
+             }
+             return new Response(source,{status:response.status,headers:response.headers});
+            }
+           }
+          `;
+          const candidate=original.replace(anchor,anchor+repair.replaceAll('\\`','`'));
+          writeFileSync('/tmp/kt133-gateway.mjs',candidate);
+          execFileSync(process.execPath,['--check','/tmp/kt133-gateway.mjs']);
+          assert.equal(settings.bindings.length,2);
+          const bindings=settings.bindings.map(b=>{
+           if(b.type==='service')return {type:b.type,name:b.name,service:b.service,...(b.environment?{environment:b.environment}:{})};
+           assert.equal(b.type,'plain_text');
+           return {type:b.type,name:b.name,text:b.text};
+          });
+          const form=new FormData();
+          form.set('metadata',new Blob([JSON.stringify({main_module:'gateway.mjs',bindings,compatibility_date:settings.compatibility_date,compatibility_flags:settings.compatibility_flags||[]})],{type:'application/json'}),'metadata.json');
+          form.set('gateway.mjs',new Blob([candidate],{type:'application/javascript+module'}),'gateway.mjs');
+          try{
+           await call('',{method:'PUT',body:form});
+           const host='https://kt133-tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev';
+           const response=await fetch(host+'/__kt133_approved_visuals.css');
+           assert.equal(response.status,200);
+           const login=await fetch(host+'/auth/login',{redirect:'manual'});
+           assert.ok(login.status>=200&&login.status<500);
+           console.log('Gateway published with OCR on untexted PDFs and reread of incomplete saved intake.');
+          }catch(error){
+           await call('/deployments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({strategy:'percentage',versions:old})});
+           throw error;
+          }
+          JS
