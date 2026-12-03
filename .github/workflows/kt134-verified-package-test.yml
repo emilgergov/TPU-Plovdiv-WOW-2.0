@@ -1,0 +1,44 @@
+name: Deploy verified KT134 package to test Worker
+on:
+  push:
+    branches: [work/kt134-verified-package-test]
+    paths: ['.github/workflows/kt134-verified-package-test.yml', 'kt134-auto/test-release/**']
+permissions:
+  contents: read
+concurrency: kt134-existing-test-worker
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: "90df5489417e4b53179a852c446aeed1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify and deploy the test package
+        shell: bash
+        run: |
+          set -euo pipefail
+          package=kt134-auto/test-release/kt134-test-package.tar.gz
+          echo "a68a00f31ccd180d8f9410a8eda191f5b2ce18e9f29d84acb7e9798f5a2c0691  $package" | sha256sum --check
+          work="$RUNNER_TEMP/kt134"
+          mkdir -p "$work"
+          tar --extract --gzip --file "$package" --directory "$work" --no-same-owner --no-same-permissions
+          cp kt134-auto/test-release/wrangler.toml "$work/wrangler.toml"
+          node --input-type=module --check < "$work/KT134_TEST_CANDIDATE.js"
+          grep -Fxq 'name = "tpu-plovdiv-kt134-test"' "$work/wrangler.toml"
+          if grep -Fq 'tpu-plovdiv-kt125-local-auth' "$work/wrangler.toml"; then exit 1; fi
+          npx --yes wrangler@4 deploy --config "$work/wrangler.toml" --dry-run --outdir "$RUNNER_TEMP/kt134-dry-run"
+          npx --yes wrangler@4 deploy --config "$work/wrangler.toml" --keep-vars
+      - name: Verify the deployed portal, login and Word preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          origin=https://tpu-plovdiv-kt134-test.emilgergov.workers.dev
+          curl -fsS --retry 5 --retry-all-errors "$origin/kt134/portal-preview" --output "$RUNNER_TEMP/portal.html"
+          curl -fsS --retry 5 --retry-all-errors "$origin/auth/login" --output "$RUNNER_TEMP/login.html"
+          curl -fsS --retry 5 --retry-all-errors "$origin/kt134/demo.docx" --output "$RUNNER_TEMP/demo.docx"
+          unzip -tq "$RUNNER_TEMP/demo.docx"

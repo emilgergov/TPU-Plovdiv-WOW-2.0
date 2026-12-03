@@ -1,0 +1,41 @@
+name = "tpu-plovdiv-kt134-test"
+main = "KT134_TEST_CANDIDATE.js"
+compatibility_date = "2026-11-25"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kt134-isolated-d1-2026"
+database_id = "9f977144-c6f1-4fbf-8262-5c48b818bfb1"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "kt134-isolated-r2-2026"
+
+[[services]]
+binding = "KT125_NATIVE"
+service = "tpu-plovdiv-kt125-kt134-test"
+
+[[services]]
+binding = "KT125_IDENTITY_RPC"
+service = "tpu-plovdiv-kt125-kt134-test"
+entrypoint = "LocalAuthService"
+
+[[services]]
+binding = "KT133_CLASSIC"
+service = "tpu-plovdiv-kt125-kt134-test"
+
+[[services]]
+binding = "KT134_EG_NATIVE"
+service = "tpu-plovdiv-kt134-eg-test"
+
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = false
+
+[[rules]]
+type = "Data"
+globs = ["**/*.docx"]
+fallthrough = false
