@@ -53,8 +53,15 @@ jobs:
             console.log('Normal browser-form sign-in passed');
 
             const data='KT134 synthetic test case '+id;
+            const testNativeOrigin=new URL(issuer).origin;
             const registered=await fetch(origin+'/kt134/new-case/register',{method:'POST',headers:{Origin:origin,Cookie:session,'Content-Type':'application/json'},body:JSON.stringify({filename:'kt134-smoke.pdf',size:Buffer.byteLength(data),sha256:createHash('sha256').update(data).digest('hex'),requestKey:randomUUID()})});
             const receipt=await registered.json();
+            if(registered.status!==201){
+              const diagnostic=await fetch(testNativeOrigin+'/kt126/registry/create',{method:'POST',headers:{Origin:testNativeOrigin,Cookie:session,Referer:testNativeOrigin+'/','Content-Type':'application/json'},body:JSON.stringify({requestKey:randomUUID(),sourceName:'kt134-smoke.pdf',sourceHash:createHash('sha256').update(data).digest('hex')})});
+              const type=diagnostic.headers.get('content-type')||'';
+              const message=type.includes('application/json')?(await diagnostic.json()).error:'non-JSON';
+              console.log('Isolated KT125 registration HTTP '+diagnostic.status+' '+(message||''));
+            }
             assert.equal(registered.status,201,'Case registration: '+(receipt.error||registered.status));
             assert.ok(receipt.caseId&&receipt.internalNumber,'Case receipt incomplete');
             const reopened=await fetch(origin+'/kt134/case-status?caseId='+encodeURIComponent(receipt.caseId),{headers:{Cookie:session}});
