@@ -393,13 +393,21 @@ async function handleStage4Proposal(request,env){
  let lockedQualification=null,qualificationValidation=null,qualificationIssues=[];
  // The original-page review can recover evidence absent from the stored OCR.
  // Keep it attributed to its page and separate from established case facts.
- const pageSources=Array.isArray(detail.originalReviews)?detail.originalReviews.flatMap(record=>
-  (Array.isArray(record?.author)?record.author:[]).filter(page=>
-   page?.status==="reviewed"&&Number.isSafeInteger(page.pageNumber)&&page.pageNumber>0&&text(page.findings,2500).trim())
-   .map(page=>({source:"Прочит на оригинал: "+text(record.filename,180)+", стр. "+page.pageNumber,
-    text:text(page.findings,2500)}))):[];
  const qualificationSources=buildQualificationSources({subject:payload.subject,scope:payload.scope,confirmed,
-  documents:[...pageSources.slice(0,12),...sourceTexts],legalProvisions:verifiedLegalCorpus.legalProvisions});
+  documents:sourceTexts,legalProvisions:verifiedLegalCorpus.legalProvisions});
+ const originalReviews=Array.isArray(detail.originalReviews)?detail.originalReviews:[];
+ for(const [documentIndex,record] of originalReviews.entries()){
+  const pages=Array.isArray(record?.author)?record.author:[];
+  for(const page of pages){
+   if(page?.status!=="reviewed"||!Number.isSafeInteger(page.pageNumber)||page.pageNumber<1||
+      typeof page.findings!=="string"||!page.findings.trim())continue;
+   qualificationSources.facts.push({
+    id:"original:"+documentIndex+":"+page.pageNumber,text:page.findings,
+    established:false,kind:"unverified-document-extract",
+    title:"Прочит на оригинал: "+text(record.filename,180)+", стр. "+page.pageNumber
+   });
+  }
+ }
  const exactSnippets=qualificationEvidenceOptions(qualificationSources);
  // KT124-R1: Explicit, archive-derived legal source IDs for each legal test.
  // This does NOT assign applicability/status or override validation.
