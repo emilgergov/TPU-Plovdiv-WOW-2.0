@@ -288,7 +288,7 @@ async function handleStage4Proposal(request,env){
     !isStr(payload.caseId,200)||!isStr(payload.requestId,100)||
     !(typeof payload.evidenceRevision==="string"||typeof payload.evidenceRevision==="number")||
     !isStr(payload.subject,1500)||!isStr(payload.scope,4000)||
-    !Array.isArray(payload.evidence)||payload.evidence.length>160||
+    !Array.isArray(payload.evidence)||(payload.kt134AutomaticInterim!==true&&payload.evidence.length>160)||
     !Array.isArray(payload.parcelIds)||payload.parcelIds.length>100||
     !payload.archive||!Array.isArray(payload.archive.verifiedReferences)||
     payload.archive.verifiedReferences.length>40||
@@ -899,7 +899,7 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
               selectedPanel:assessedPanel,routeIssues,correctionIssue,
               qualification:lockedQualification,
               qualificationValidated:qualificationValidation?.ok===true,
-              caseFacts:confirmed.slice(0,30),unconfirmedFacts:unresolved.slice(0,15),
+              caseFacts:confirmed,unconfirmedFacts:unresolved,
               sourceDocuments:sourceTexts.slice(0,12).map(x=>({source:x.source,text:x.text.slice(0,1800)})),
               originalPageReviews:detail.originalReviews?.map(({filename,archive,reviewer})=>({filename,archive,pages:reviewer})),
               gisEvidence:detail.gis||null,procedureEvidence,candidateRoutes,

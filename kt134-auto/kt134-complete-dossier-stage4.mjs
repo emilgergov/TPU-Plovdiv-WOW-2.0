@@ -134,7 +134,7 @@ export function buildKt134CompleteStage4Request({caseId,revision,bundle,requestI
   documentType:'PROJECT_NOT_ACT',caseId,requestId:nonempty(requestId)?requestId:'KT134-'+caseId+'-'+revision,
   evidenceRevision:revision,subject,scope,
   parcelIds:parcels.map(x=>x.identifier).slice(0,100),
-  evidence:[...caseFacts,...supplied].slice(0,100),
+  evidence:[...caseFacts,...supplied],
   archive:{name:archive.name,sha256:safeText(archive.sha256,128),
     verifiedReferences:archive.verifiedReferences},
   constraints:{expertApprovalRequired:true,neverIssueAct:true},
