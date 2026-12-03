@@ -1,0 +1,30 @@
+--- a/cloudflare/kt125-access/src/kt126/artifacts.mjs
++++ b/cloudflare/kt125-access/src/kt126/artifacts.mjs
+@@
+ async function saveArtifact(args, { filename, revision, documentVersion, bytes }) {
+-  if (!Number.isSafeInteger(revision) || revision < 0 || !Number.isSafeInteger(documentVersion) || documentVersion < 1 || typeof filename !== "string" || filename.length > 240 || !filename.endsWith(".docx") || /[\x00-\x1f/\\]/.test(filename) || bytes.byteLength > 9e5 || !bytes.byteLength) return { status: 400 };
++  const automaticVersion = documentVersion === "auto";
++  if (!Number.isSafeInteger(revision) || revision < 0 || (!automaticVersion && (!Number.isSafeInteger(documentVersion) || documentVersion < 1)) || typeof filename !== "string" || filename.length > 240 || !filename.endsWith(".docx") || /[\x00-\x1f/\\]/.test(filename) || bytes.byteLength > 9e5 || !bytes.byteLength) return { status: 400 };
+@@
+   const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((x) => x.toString(16).padStart(2, "0")).join(""), artifactId = crypto.randomUUID(), event = crypto.randomUUID();
++  const versionSQL = automaticVersion ? "(SELECT COALESCE(MAX(document_version),0)+1 FROM kt126_artifacts WHERE case_id=?)" : "?";
++  const versionArg = automaticVersion ? args.caseId : documentVersion;
+   await args.db.batch([
+     args.db.prepare(`INSERT INTO kt126_artifacts(artifact_id,case_id,actor_id,case_revision,document_version,filename,sha256,bytes,created_at_ms)
+- SELECT ?,case_id,?,revision,?,?,?,?,? FROM kt126_registry WHERE case_id=? AND revision=? AND ${actionGuard.sql} ON CONFLICT(case_id,document_version,sha256) DO NOTHING`).bind(artifactId, args.who.userId, documentVersion, filename, hash, bytes, args.now, args.caseId, revision, ...actionGuard.args(args.who, args.org, "document.generate", args.now)),
++ SELECT ?,case_id,?,revision,${versionSQL},?,?,?,? FROM kt126_registry WHERE case_id=? AND revision=? AND ${actionGuard.sql} ON CONFLICT(case_id,document_version,sha256) DO NOTHING`).bind(artifactId, args.who.userId, versionArg, filename, hash, bytes, args.now, args.caseId, revision, ...actionGuard.args(args.who, args.org, "document.generate", args.now)),
+     args.db.prepare(`INSERT INTO kt125_audit(event_id,organization_id,case_id,actor_id,action,outcome,timestamp_ms,request_id,details_json)
+- SELECT ?,organization_id,case_id,?,'document.generate','created',?,?,json_object('artifact_id',?,'document_version',?,'revision',revision) FROM kt126_registry WHERE case_id=? AND changes()=1`).bind(event, args.who.userId, args.now, event, artifactId, documentVersion, args.caseId)
++ SELECT ?,organization_id,case_id,?,'document.generate','created',?,?,json_object('artifact_id',?,'document_version',(SELECT document_version FROM kt126_artifacts WHERE artifact_id=?),'revision',revision) FROM kt126_registry WHERE case_id=? AND changes()=1`).bind(event, args.who.userId, args.now, event, artifactId, artifactId, args.caseId)
+   ]);
+-  const row = await args.db.prepare("SELECT artifact_id,filename,document_version,created_at_ms FROM kt126_artifacts WHERE case_id=? AND document_version=? AND sha256=?").bind(args.caseId, documentVersion, hash).first();
+-  return row ? { status: 200, artifact: row } : { status: 403 };
++  const row = await args.db.prepare("SELECT artifact_id,filename,case_revision,document_version,created_at_ms FROM kt126_artifacts WHERE artifact_id=? AND case_id=? AND case_revision=? AND sha256=?").bind(artifactId, args.caseId, revision, hash).first();
++  return row ? { status: 200, artifact: row } : { status: 409 };
+ }
+--- a/cloudflare/kt125-access/src/kt126/http.mjs
++++ b/cloudflare/kt125-access/src/kt126/http.mjs
+@@
+-      const result = await saveArtifact({ ...args, caseId: artifacts[1] }, { filename: decodeURIComponent(request.headers.get("X-Document-Name") || ""), revision: Number(request.headers.get("X-Case-Revision")), documentVersion: Number(request.headers.get("X-Document-Version")), bytes: bytes.buffer });
++      const rawVersion = request.headers.get("X-Document-Version");
++      const result = await saveArtifact({ ...args, caseId: artifacts[1] }, { filename: decodeURIComponent(request.headers.get("X-Document-Name") || ""), revision: Number(request.headers.get("X-Case-Revision")), documentVersion: rawVersion === "auto" ? "auto" : Number(rawVersion), bytes: bytes.buffer });
