@@ -21,6 +21,13 @@ jobs:
            if(!meta.ok)throw Error('Settings unavailable '+meta.status);
            const settings=(await meta.json()).result;
            console.log('CONTRACT',name,JSON.stringify(settings.bindings.map(b=>({name:b.name,type:b.type,...(b.type==='service'?{service:b.service}:{}),...(/^KT131_(NATIVE|AUTHOR)_VERSION$/.test(b.name)?{version:b.text}:{})}))));
+           for(const suffix of ['/deployments','/versions?per_page=3']){
+            const response=await fetch(api+name+suffix,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
+            if(!response.ok)throw Error('Version inventory unavailable '+response.status);
+            const result=(await response.json()).result;
+            const versions=result.deployments?.[0]?.versions||result.items||result;
+            console.log('VERSIONS',name,suffix,JSON.stringify(versions.map(x=>x.version_id||x.id)));
+           }
            const source=(await response.text()).replace(/\\u([0-9a-f]{4})/gi,(_,hex)=>String.fromCharCode(parseInt(hex,16)));
            for(const needle of []){
             for(const m of [...source.matchAll(new RegExp(needle,'g'))].slice(0,8))console.log('BUDGET',name,needle,source.slice(m.index-70,m.index+2500).replace(/\s+/g,' '));
