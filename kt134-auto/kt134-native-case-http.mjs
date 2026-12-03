@@ -27,7 +27,8 @@ export function createKt134NativeCaseReader({nativeFetch,maxBytes=4_000_000}={})
   let response;
   try{response=await nativeFetch(internal)}
   catch{fail('KT125_NATIVE_UNREACHABLE')}
-  if(response.status===401||response.status===403)fail('KT125_CASE_ACCESS_DENIED');
+  if(response.status===401)fail('KT125_LOGIN_REQUIRED');
+  if(response.status===403)fail('KT125_CASE_ACCESS_DENIED');
   if(!response.ok)fail('KT126_CASE_STATE_UNAVAILABLE');
   if((response.headers.get('content-type')||'').split(';')[0].trim()!=='application/json')
    fail('KT126_CASE_STATE_UNEXPECTED_RESPONSE');
