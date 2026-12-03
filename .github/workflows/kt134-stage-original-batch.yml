@@ -69,7 +69,7 @@ jobs:
             '          const bytes = new Uint8Array(length);',
             '          let offset = 0;',
             '          for (const piece of pieces) { bytes.set(piece, offset); offset += piece.byteLength; }',
-            '          return new Response(bytes, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src \\'none\\'", "X-KT126-Part-Count": String(count) } });',
+            '          return new Response(bytes, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src \u0027none\u0027", "X-KT126-Part-Count": String(count) } });',
             '        }'
           ].join('\n');
           const patched=source.replace(route,(original)=>addition+'\n        '+original);
