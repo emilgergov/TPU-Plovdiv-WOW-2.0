@@ -1,0 +1,45 @@
+name: Build KT133 full-text author candidate
+on:
+  push:
+    branches: [kt134-stage5-institutional-voice]
+    paths: ['.github/workflows/kt133-full-text-author-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2a9d0bbf2e4f55c902334765bfbfda76a8f81cfc
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Preserve complete document evidence in Stage 4
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const path='cloudflare/ai-author-v27/src/worker.js';
+          let source=readFileSync(path,'utf8');
+          for(const [oldValue,newValue] of [
+           ['const MAX_STAGE4_BYTES=100000;', 'const MAX_STAGE4_BYTES=950000;'],
+           ['detail.sourceTexts.slice(0,60).map(d=>({','detail.sourceTexts.map(d=>({'],
+           ['source:text(d?.source,200),text:text(d?.text,16000),','source:text(d?.source,200),text:typeof d?.text==="string"?d.text:"",'],
+           ['sourceTexts:sourceTexts.slice(0,12).map(x=>({source:x.source,text:x.text.slice(0,2500),truncated:x.truncated||x.text.length>2500})),','sourceTexts,'],
+           ['caseDocumentExcerpts:sourceTexts.slice(0,20).map(x=>({source:x.source,text:x.text.slice(0,2500),truncated:x.truncated||x.text.length>2500})),','caseDocumentExcerpts:sourceTexts,']
+          ]){
+           assert.equal(source.split(oldValue).length,2,'Unexpected stable source: '+oldValue);
+           source=source.replace(oldValue,newValue);
+          }
+          writeFileSync(path,source);
+          const input='а'.repeat(51000);
+          assert.ok(Buffer.byteLength(JSON.stringify({sourceTexts:[{text:input}]}))>100000);
+          console.log('Stable source updated; full document text preserved in author, correction and reviewer inputs.');
+          JS
+          node --check cloudflare/ai-author-v27/src/worker.js
+          npx --yes wrangler@4 deploy --config cloudflare/ai-author-v27/wrangler.toml --dry-run --outdir /tmp/kt133-full-text-author
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kt133-full-text-author-candidate
+          path: /tmp/kt133-full-text-author
