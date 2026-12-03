@@ -23,7 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           package=kt134-auto/test-release/kt134-test-package.tar.gz
-          echo "98ac3e62afaa3a6adfaf9b54718dc4dd5fc082e2aa0095e7f4d4ca1e44f2f409  $package" | sha256sum --check
+          echo "a162406c3abd2164dc21d5d3159bbd3ee2813e868ad7a32ede4c1d74f3559080  $package" | sha256sum --check
           work="$RUNNER_TEMP/kt134"
           mkdir -p "$work"
           tar --extract --gzip --file "$package" --directory "$work" --no-same-owner --no-same-permissions
