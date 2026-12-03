@@ -68,19 +68,23 @@ jobs:
           const filename='kt125-word-compatible.mjs';
           writeFileSync('/tmp/'+filename,patched);
           execFileSync(process.execPath,['--check','/tmp/'+filename]);
-          const metadata={
-            main_module:filename,
-            compatibility_date:settings.compatibility_date,
-            compatibility_flags:settings.compatibility_flags||[],
-            bindings:settings.bindings.map(({name})=>({name,type:'inherit'}))
-          };
-          const form=new FormData();
-          form.set('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');
-          form.set(filename,new Blob([patched],{type:'application/javascript+module'}),filename);
-          const uploaded=await call('/versions',{method:'POST',body:form});
+          const configuration={};
+          for(const key of ['compatibility_date','compatibility_flags','limits','placement','usage_model','observability','exports']) {
+            if(oldVersion[key]!=null)configuration[key]=oldVersion[key];
+          }
+          const uploadURL=url.replace('/workers/scripts/','/workers/workers/')+'/versions?deploy=false';
+          const stage=await fetch(uploadURL,{method:'POST',headers:{Authorization:'Bearer '+process.env.CF_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({
+            ...configuration,
+            main_module:files[0].name,
+            modules:[{name:files[0].name,content_type:files[0].content_type,content_base64:Buffer.from(patched).toString('base64')}],
+            bindings:settings.bindings.map(({name})=>({name,type:'inherit',version_id:baseVersion}))
+          })});
+          const staged=await stage.json();
+          assert.ok(stage.ok&&staged.success,'Exact version upload '+stage.status+' '+JSON.stringify(staged.errors?.map(e=>[e.code,e.message])));
+          const uploaded=staged.result;
           assert.ok(uploaded.id);
           const verify=await call('/versions/'+uploaded.id);
-          const bindingKeys=x=>x.map(({name,type})=>name+':'+type).sort();
+          const bindingKeys=x=>x.map(({name,type,text,id,namespace_id,service,entrypoint})=>JSON.stringify([name,type,text,id,namespace_id,service,entrypoint])).sort();
           assert.deepEqual(bindingKeys(verify.resources.bindings),bindingKeys(settings.bindings));
           const current=(await call('/deployments')).deployments[0].versions;
           assert.deepEqual(current,old);
