@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          CLOUDFLARE_API_TOKEN="$(node -e 'const t=process.env.CLOUDFLARE_API_TOKEN.trim();if(!/^[A-Za-z0-9_-]{30,120}$/.test(t))process.exit(2);process.stdout.write(t)')" || { echo "::error::Stored secret must contain only the Cloudflare token"; exit 2; }
+          CLOUDFLARE_API_TOKEN="$(node -e 'const value=process.env.CLOUDFLARE_API_TOKEN.trim();const matches=[...new Set(value.split(/\r?\n/).flatMap(line=>{const t=line.trim();if(/^[A-Za-z0-9_-]{40}$/.test(t)||/^cfat_[A-Za-z0-9_-]{30,110}$/.test(t))return [t];const m=t.match(/^(?:export\s+)?CLOUDFLARE_API_TOKEN\s*=\s*["\x27]?([A-Za-z0-9_-]{30,120})["\x27]?\s*$/);return m?[m[1]]:[];}))];if(matches.length!==1)process.exit(2);process.stdout.write(matches[0])')" || { echo "::error::Stored secret must contain only the Cloudflare token"; exit 2; }
           echo "::add-mask::$CLOUDFLARE_API_TOKEN"
           export CLOUDFLARE_API_TOKEN
           cat > wrangler.kt125-kt134-test.toml <<'CONFIG'
