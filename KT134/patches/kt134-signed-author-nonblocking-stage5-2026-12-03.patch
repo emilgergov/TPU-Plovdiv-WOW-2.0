@@ -1,0 +1,58 @@
+--- KT134_TEST_CANDIDATE.js
++++ KT134_NONBLOCKING_AUTHOR_TEST_CANDIDATE.js
+@@ Coordinator
+-          actor: "EG_REVIEWER",
++          actor: value2.fallbackAuthor === true ? "EG_AUTHOR" : "EG_REVIEWER",
+@@ Coordinator
+-          status: "confirmed_intermediate",
++          status: value2.fallbackAuthor === true ? "author_signed_no_reviewer" : "confirmed_intermediate",
+@@ createKt134EgStage45Bridge.invokeReviewer
+       const d = x2.response.reviewerIntermediate;
+-      if (!d || !value(x2.response.reviewerIntermediateProof) || d.intermediateConfirmed !== true)
+-        invalid("EG_REVIEWER_NOT_CONFIRMED");
++      if (!d || !value(x2.response.reviewerIntermediateProof) || d.intermediateConfirmed !== true) {
++        const a = x2.response.authorIntermediate;
++        if (a?.mode !== "KT134_AUTHOR_DRAFT_ONLY" || !value(x2.response.authorIntermediateProof) ||
++            a.caseId !== caseId || String(a.evidenceRevision) !== String(x2.stage4.evidenceRevision) ||
++            a.reviewedText !== x2.response.authorDraft || a.intermediateConfirmed !== false ||
++            a.expertApproved !== false || a.proposalOnly !== true ||
++            Number(a.selectedPanelId) !== authorProposal.panelId)
++          invalid("EG_SIGNED_AUTHOR_HANDOFF_REQUIRED");
++        const authorRoute = chosen(a.reviewedText);
++        if (!authorRoute || Number(authorRoute[1]) !== Number(a.selectedPanelId))
++          invalid("EG_AUTHOR_ROUTE_MISMATCH");
++        return { caseId, revision, verdict: "qualified",
++          reasoning: "EG Reviewer did not complete; the signed EG Author proposal is retained without alteration.",
++          fallbackAuthor: true,
++          intermediateDecision: {confirmed:true,panelId:Number(a.selectedPanelId),reasoning:a.reviewedText}
++        };
++      }
+@@ createKt134EgStage45Bridge.generateStage5Draft
+-      if (x2?.caseId !== caseId || x2.revision !== revision || Number(x2.response.reviewerIntermediate?.selectedPanelId) !== reviewerDecision.panelId)
++      if (x2?.caseId !== caseId || x2.revision !== revision ||
++          ![x2.response.reviewerIntermediate?.selectedPanelId, x2.response.authorIntermediate?.selectedPanelId]
++            .some(id => Number(id) === reviewerDecision.panelId))
+         invalid("EG_STAGE5_REVIEW_HANDOFF_MISMATCH");
+-      const d = x2.response.reviewerIntermediate;
++      const reviewerMode = reviewerDecision.actor !== "EG_AUTHOR";
++      const d = reviewerMode ? x2.response.reviewerIntermediate : x2.response.authorIntermediate;
++      if (!d || !value(reviewerMode ? x2.response.reviewerIntermediateProof : x2.response.authorIntermediateProof))
++        invalid("EG_STAGE5_SIGNED_HANDOFF_MISSING");
+@@ Stage5Request
+-        reviewerIntermediate: d,
+-        reviewerIntermediateProof: x2.response.reviewerIntermediateProof,
+-        automaticReviewerIntermediate: true,
++        ...(reviewerMode ? {
++          reviewerIntermediate: d,
++          reviewerIntermediateProof: x2.response.reviewerIntermediateProof,
++          automaticReviewerIntermediate: true
++        } : {
++          authorIntermediate: d,
++          authorIntermediateProof: x2.response.authorIntermediateProof,
++          automaticAuthorDraft: true,
++          automaticReviewerIntermediate: false
++        }),
+@@ Stage5Response
+-      if (result.caseId !== caseId || !value(result.draft) || result.projectOnly !== true || result.documentIssued !== false || result.automaticReviewerIntermediate !== true)
++      if (result.caseId !== caseId || !value(result.draft) || result.projectOnly !== true || result.documentIssued !== false ||
++          (reviewerMode ? result.automaticReviewerIntermediate !== true : result.automaticAuthorDraft !== true))
