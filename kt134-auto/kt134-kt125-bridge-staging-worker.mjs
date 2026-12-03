@@ -96,6 +96,13 @@ async function serveClassic(request,url,env,previewQuery){
  if(request.method!=='GET'||!upstream.ok||
     !(outgoing.get('Content-Type')||'').includes('text/html'))return response;
  const rewriter=new HTMLRewriter();
+ if(url.pathname==='/module/vt03/kt80/KT83_VT02_P1_P6_VISUAL_TEST.html'){
+  // The registry can restore an intake without running the upload-time PDF loader.
+  // Initialize the same reader for the original document preview on that path.
+  rewriter.on('head',{element(el){
+   el.append('<script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>',{html:true});
+  }});
+ }
  for(const [selector,attribute] of [['a[href]','href'],['form[action]','action'],
     ['script[src]','src'],['link[href]','href'],['iframe[src]','src'],['img[src]','src']]){
   rewriter.on(selector,{element(el){
