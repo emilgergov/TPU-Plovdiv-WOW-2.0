@@ -269,14 +269,19 @@ async function handleStage4Proposal(request,env){
  if(!tokens.some(t=>(request.headers.get("Authorization")||"")==="Bearer "+t))
   return reply({error:"Unauthorized"},401);
  const MAX_STAGE4_BYTES=100000;
- if(Number(request.headers.get("content-length")||0)>MAX_STAGE4_BYTES)
+ const MAX_ORIGINAL_STAGE4_BYTES=1_000_000;
+ if(Number(request.headers.get("content-length")||0)>MAX_ORIGINAL_STAGE4_BYTES)
   return reply({error:"Payload too large"},413);
- let payload;
+ let payload,payloadBytes;
  try{
   const raw=await request.text();
-  if(new TextEncoder().encode(raw).length>MAX_STAGE4_BYTES)return reply({error:"Payload too large"},413);
+  payloadBytes=new TextEncoder().encode(raw).length;
+  if(payloadBytes>MAX_ORIGINAL_STAGE4_BYTES)return reply({error:"Payload too large"},413);
   payload=JSON.parse(raw);
  }catch{return reply({error:"Invalid JSON"},400)}
+ if(payloadBytes>MAX_STAGE4_BYTES&&!(payload?.kt134AutomaticInterim===true&&
+    Array.isArray(payload?.completeCaseEvidence?.originalReviews)&&payload.completeCaseEvidence.originalReviews.length))
+  return reply({error:"Payload too large"},413);
  const isStr=(v,max)=>typeof v==="string"&&v.length>0&&v.length<=max;
  if(!payload||typeof payload!=="object"||Array.isArray(payload)||
     payload.task!=="draft_normative_proposal"||payload.documentType!=="PROJECT_NOT_ACT"||

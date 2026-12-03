@@ -87,7 +87,10 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
     const stage4WithReviews=evidence?.originalReviews
       ?{...stage4,completeCaseEvidence:{...stage4.completeCaseEvidence,originalReviews:evidence.originalReviews}}
       :stage4;
-    const transport=limitKt134Stage4Payload(stage4WithReviews);
+    const hasOriginalReviews=Array.isArray(evidence?.originalReviews)&&evidence.originalReviews.length>0;
+    if(hasOriginalReviews&&byteSize(stage4WithReviews)>1_000_000)
+      invalid('EG_STAGE4_EVIDENCE_TOO_LARGE');
+    const transport=hasOriginalReviews?stage4WithReviews:limitKt134Stage4Payload(stage4WithReviews);
     // Only this truthful, bounded evidence set was seen by EG Author/Reviewer.
     // Use it also for Stage5 provenance; never imply dropped text was examined.
     const response=await post('/stage4-proposal',transport);
