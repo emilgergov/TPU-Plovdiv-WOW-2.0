@@ -69,7 +69,7 @@ jobs:
           writeFileSync('/tmp/'+filename,patched);
           execFileSync(process.execPath,['--check','/tmp/'+filename]);
           const configuration={};
-          for(const key of ['compatibility_date','compatibility_flags','limits','placement','usage_model','observability','exports']) {
+          for(const key of ['compatibility_date','compatibility_flags','limits','placement']) {
             if(oldVersion[key]!=null)configuration[key]=oldVersion[key];
           }
           const uploadURL=url.replace('/workers/scripts/','/workers/workers/')+'/versions?deploy=false';
@@ -85,7 +85,7 @@ jobs:
           assert.ok(uploaded.id);
           const verify=await call('/versions/'+uploaded.id);
           const bindingKeys=x=>x.map(({name,type,text,id,namespace_id,service,entrypoint})=>JSON.stringify([name,type,text,id,namespace_id,service,entrypoint])).sort();
-          assert.deepEqual(bindingKeys(verify.resources.bindings),bindingKeys(settings.bindings));
+          assert.ok(JSON.stringify(bindingKeys(verify.resources.bindings))===JSON.stringify(bindingKeys(settings.bindings)),'An active binding configuration changed');
           const current=(await call('/deployments')).deployments[0].versions;
           assert.deepEqual(current,old);
           console.log(JSON.stringify({stagedVersion:uploaded.id,rollbackVersion:live[0].version_id,bindingsVerified:settings.bindings.length}));
