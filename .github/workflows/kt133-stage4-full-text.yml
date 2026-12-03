@@ -29,7 +29,9 @@ jobs:
           const boundary=multipart.split(/\r?\n/,1)[0];
           const modules=boundary.startsWith('--')?multipart.split(boundary).flatMap(part=>{
            const match=/\r?\n\r?\n/.exec(part);
-           if(!match||!part.slice(0,match.index).includes('filename='))return [];
+           if(!match)return [];
+           const header=part.slice(0,match.index);
+           if(!/Content-Disposition:/i.test(header)||/name="metadata"/i.test(header))return [];
            return [part.slice(match.index+match[0].length).replace(/\r?\n$/,'')];
           }):[multipart];
           assert.equal(modules.length,1);
