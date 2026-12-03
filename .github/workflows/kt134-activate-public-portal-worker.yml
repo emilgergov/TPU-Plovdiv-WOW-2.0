@@ -26,7 +26,7 @@ jobs:
           auth=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")
           curl -fsS "${auth[@]}" "$api/tpu-plovdiv-kt125-local-auth/deployments" | jq -e '.result.deployments[0].versions | any(.version_id == "905e7db1-da8c-4709-9243-7f7c5822621e" and .percentage == 100)' >/dev/null
           package=kt134-auto/public-release/kt134-public-package.tar.gz
-          echo "c594d8b35d17aa84532250fb83df9a47b9184865337b5ce59cedf97ea5f4502e  $package" | sha256sum --check
+          echo "855d5b4cd3f1b93ed7592dbb97c6e762f6559018331b600fd1c562d23f93a1bb  $package" | sha256sum --check
           work="$RUNNER_TEMP/kt134-public"
           mkdir -p "$work"
           tar --extract --gzip --file "$package" --directory "$work" --no-same-owner --no-same-permissions
