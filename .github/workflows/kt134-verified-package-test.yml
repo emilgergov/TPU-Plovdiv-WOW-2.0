@@ -23,7 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           package=kt134-auto/test-release/kt134-test-package.tar.gz
-          echo "a68a00f31ccd180d8f9410a8eda191f5b2ce18e9f29d84acb7e9798f5a2c0691  $package" | sha256sum --check
+          echo "98ac3e62afaa3a6adfaf9b54718dc4dd5fc082e2aa0095e7f4d4ca1e44f2f409  $package" | sha256sum --check
           work="$RUNNER_TEMP/kt134"
           mkdir -p "$work"
           tar --extract --gzip --file "$package" --directory "$work" --no-same-owner --no-same-permissions
@@ -43,3 +43,6 @@ jobs:
           curl -fsS --retry 5 --retry-all-errors "$origin/kt134/demo.docx" --output "$RUNNER_TEMP/demo.docx"
           unzip -tq "$RUNNER_TEMP/demo.docx"
           curl -fsS --retry 5 --retry-all-errors "$origin/kt134/automatic-health" | jq -e '.ready == true and .nativeKt125Service == true'
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Origin: $origin" --data "kt134_login_csrf=expired" "$origin/auth/login")
+          test "$status" = 303
+          curl -fsS "$origin/auth/login?expired=1" | grep -F 'Формулярът за вход изтече' >/dev/null
