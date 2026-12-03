@@ -1,0 +1,56 @@
+name: Activate KT134 with the public expert registry
+on:
+  push:
+    branches: [work/kt134-verified-package-test]
+    paths: ['.github/workflows/kt134-activate-public-portal-worker.yml']
+permissions:
+  contents: read
+concurrency: kt134-existing-test-worker
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: "90df5489417e4b53179a852c446aeed1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Activate the public bindings with rollback on failed verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          api=https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts
+          auth=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")
+          curl -fsS "${auth[@]}" "$api/tpu-plovdiv-kt125-local-auth/deployments" | jq -e '.result.deployments[0].versions | any(.version_id == "905e7db1-da8c-4709-9243-7f7c5822621e" and .percentage == 100)' >/dev/null
+          package=kt134-auto/public-release/kt134-public-package.tar.gz
+          echo "c594d8b35d17aa84532250fb83df9a47b9184865337b5ce59cedf97ea5f4502e  $package" | sha256sum --check
+          work="$RUNNER_TEMP/kt134-public"
+          mkdir -p "$work"
+          tar --extract --gzip --file "$package" --directory "$work" --no-same-owner --no-same-permissions
+          cp kt134-auto/public-release/wrangler.toml "$work/wrangler.toml"
+          node --input-type=module --check < "$work/KT134_TEST_CANDIDATE.js"
+          npx --yes wrangler@4 deploy --config "$work/wrangler.toml" --dry-run --outdir "$RUNNER_TEMP/kt134-public-dry-run"
+          url="$api/tpu-plovdiv-kt134-test/deployments"
+          curl -fsS "${auth[@]}" "$url" | jq -ce '{strategy:"percentage",versions:[.result.deployments[0].versions[] | {version_id,percentage}]} | select((.versions | length)>0)' > "$RUNNER_TEMP/kt134-original-traffic.json"
+          deployed=0
+          rollback() {
+            local status=$?
+            if [[ "$status" != 0 && "$deployed" == 1 ]]; then
+              curl -fsS "${auth[@]}" -H 'Content-Type: application/json' --data-binary @"$RUNNER_TEMP/kt134-original-traffic.json" "$url" | jq -e '.success == true' >/dev/null
+              echo 'Previous KT134 deployment restored'
+            fi
+          }
+          trap rollback EXIT
+          npx --yes wrangler@4 deploy --config "$work/wrangler.toml" --keep-vars
+          deployed=1
+          origin=https://tpu-plovdiv-kt134-test.emilgergov.workers.dev
+          curl -fsS --retry 4 --retry-all-errors "$origin/auth/login?preview=cinematic" --output "$RUNNER_TEMP/kt134-login.html"
+          grep -F 'name="kt134_login_csrf"' "$RUNNER_TEMP/kt134-login.html" >/dev/null
+          curl -fsS --retry 4 --retry-all-errors "$origin/kt134/automatic-health" | jq -e '.ready and .nativeKt125Service' >/dev/null
+          curl -fsS --retry 4 --retry-all-errors "$origin/kt134/native-authorization-health" | jq -e '.ready and .rejectsInvalidSession' >/dev/null
+          curl -fsS "$origin/kt134/portal-preview" --output /dev/null
+          curl -fsS --retry 3 'https://kt133-tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev/auth/login' --output /dev/null
+          echo 'KT134 gateway is live with production registry and classic fallback'
