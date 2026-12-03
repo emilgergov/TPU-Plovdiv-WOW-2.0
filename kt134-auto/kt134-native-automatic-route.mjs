@@ -209,8 +209,9 @@ async function construct({response,normative,proof,fetchImpl}){
  const sourceDigest=await hash({caseId:c.caseId,revision:c.revision,
   docs:c.docs,record:c.record,subject:c.subject,scope:c.scope,
   dossierReview:c.dossierReview});
- const piDigest=await hash({caseId:c.caseId,piMaster:c.piMaster,parcels:c.parcels,
-   skip:c.gisSkipReason});
+ const piDigest=await hash({caseId:c.caseId,revision:c.revision,piMaster:c.piMaster,
+  parcels:c.parcels,gis:c.gis,gisMode:c.gisMode,gisSkipReason:c.gisSkipReason,
+  gisReviewReason:c.gisReviewReason,gisEvidenceIssues:c.gisEvidenceIssues});
  const evidence={
   dossier:makeReceipt(c.caseId,'dossier','KT125_NATIVE_KT126_STATE',sourceDigest),
   normativeMaster:makeReceipt(c.caseId,'normative_master',normative.name,normative.sha256),
