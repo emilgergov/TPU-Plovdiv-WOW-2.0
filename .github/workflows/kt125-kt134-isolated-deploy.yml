@@ -1,0 +1,58 @@
+name: Deploy isolated KT125 for KT134
+on:
+  push:
+    branches: [work/kt125-kt134-isolated-deploy]
+    paths: ['.github/workflows/kt125-kt134-isolated-deploy.yml']
+permissions:
+  contents: read
+concurrency: kt125-kt134-isolated-deploy
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_ACCOUNT_ID: "90df5489417e4b53179a852c446aeed1"
+      CLOUDFLARE_API_TOKEN: ${{ secrets.KT125_KT134_TEST_DEPLOY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix cloudflare/kt125-access --ignore-scripts --no-audit --no-fund
+      - name: Bundle and deploy the isolated Worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          cat > wrangler.kt125-kt134-test.toml <<'CONFIG'
+          name = "tpu-plovdiv-kt125-kt134-test"
+          main = "cloudflare/kt125-access/src/local-auth/service.mjs"
+          compatibility_date = "2026-11-25"
+          compatibility_flags = ["nodejs_compat"]
+          workers_dev = true
+          
+          [vars]
+          KT125_LOCAL_ORIGIN = "https://tpu-plovdiv-kt125-kt134-test.emilgergov.workers.dev"
+          KT125_LOCAL_ENABLED = "true"
+          KT126_REGISTRY_ENABLED = "true"
+          KT125_REQUEST_ORGANIZATION = "89466537-84d0-41bd-b444-5bbd9e9710f4"
+          
+          [[d1_databases]]
+          binding = "KT125_DB"
+          database_name = "kt125-kt134-test-d1"
+          database_id = "5bf3ea04-44a4-44f9-bf53-1ca5b9708514"
+          
+          [[durable_objects.bindings]]
+          name = "KT125_PASSWORDS"
+          class_name = "PasswordKdf"
+          
+          [[migrations]]
+          tag = "v1"
+          new_sqlite_classes = ["PasswordKdf"]
+          CONFIG
+          npx --yes wrangler@4 deploy --config wrangler.kt125-kt134-test.toml --dry-run --outdir "$RUNNER_TEMP/kt125-test"
+          npx --yes wrangler@4 deploy --config wrangler.kt125-kt134-test.toml --keep-vars
+          if ! npx --yes wrangler@4 secret list --config wrangler.kt125-kt134-test.toml | jq -e 'any(.[]; .name == "KT125_AUTH_SECRET")' >/dev/null; then
+            openssl rand -hex 32 | npx --yes wrangler@4 secret put KT125_AUTH_SECRET --config wrangler.kt125-kt134-test.toml
+          fi
+          curl -fsS --retry 5 --retry-all-errors --location --output /dev/null https://tpu-plovdiv-kt125-kt134-test.emilgergov.workers.dev/auth/login
