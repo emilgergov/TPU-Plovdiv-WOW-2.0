@@ -42,3 +42,4 @@ jobs:
           curl -fsS --retry 5 --retry-all-errors "$origin/auth/login" --output "$RUNNER_TEMP/login.html"
           curl -fsS --retry 5 --retry-all-errors "$origin/kt134/demo.docx" --output "$RUNNER_TEMP/demo.docx"
           unzip -tq "$RUNNER_TEMP/demo.docx"
+          curl -fsS --retry 5 --retry-all-errors "$origin/kt134/automatic-health" | jq -e '.ready == true and .nativeKt125Service == true'
