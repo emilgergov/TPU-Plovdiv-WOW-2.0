@@ -1,0 +1,25 @@
+--- a/kt134-kt126-verified-store.mjs
++++ b/kt134-kt126-verified-store.mjs
+@@ -41,7 +41,7 @@
+       const receipt=await registry.writeIfRevision({request,caseId,revision:expectedRevision,state:updated});
+       if (receipt?.conflict===true || receipt?.status===409) throw bad('KT134_CASE_REVISION_CHANGED');
+       const saved=snapshotRecord(receipt,caseId);
+-      if (saved.rev<=expectedRevision) throw bad('KT134_KT126_CAS_RECEIPT_INVALID');
++      if (saved.rev!==expectedRevision+1) throw bad('KT134_KT126_CAS_RECEIPT_INVALID');
+       // A receipt alone is not proof of durable persistence. Read back through
+       // the authenticated KT125/KT126 registry and validate the committed manifest.
+       const after=snapshotRecord(await registry.read({request,caseId}),caseId);
+@@ -59,9 +59,12 @@
+       const snap=snapshotRecord(await registry.read({request,caseId}),caseId);
+       const m=plain(snap.state?.globals?.KT134DraftWord);
+       if (!Object.keys(m).length) return null;
+-      if (m.caseId!==caseId || !Number.isSafeInteger(m.sourceRevision) || m.sourceRevision>=snap.rev ||
++      if (m.caseId!==caseId || !Number.isSafeInteger(m.sourceRevision) || m.sourceRevision<1 ||
+           m.mode!=='draft_only' || m.expertApproved!==false || !HASH.test(m.sha256||'') ||
+           m.r2Key!==objectKey(caseId,m.sha256) || !Number.isSafeInteger(m.bytes) || m.bytes<100) throw bad('KT134_DRAFT_MANIFEST_INVALID');
++      // A newer case revision invalidates this as the CURRENT draft. Do not silently
++      // present a historical DOCX as the result for a modified dossier.
++      if (snap.rev !== m.sourceRevision + 1) throw bad('KT134_DRAFT_STALE_AFTER_CASE_UPDATE');
+       const file=await bucket.get(m.r2Key);
+       if (!file) throw bad('KT134_DRAFT_R2_MISSING');
+       const bytes=checkDocx(new Uint8Array(await file.arrayBuffer()));
