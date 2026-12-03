@@ -1,0 +1,5 @@
+--- KT134_ISOLATED_INTEGRATION_CANDIDATE.js
++++ KT134_ORIGIN_ALIGNED_CANDIDATE.js
+@@ Word registry store in /kt134/automatic/draft
+-        wordRegistryStore: createKt134WordRegistryBridge({nativeFetch,kt125Origin:nativeOrigin2}).store,
++        wordRegistryStore: createKt134WordRegistryBridge({nativeFetch,kt125Origin:classicOrigin}).store,
