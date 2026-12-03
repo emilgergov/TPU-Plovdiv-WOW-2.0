@@ -64,10 +64,10 @@ jobs:
           assert.equal(settings[native].bindings.find(b=>b.name==='KT131_AUTHOR_VERSION')?.text,authorPin);
           const old=gatewayDeployments.deployments[0].versions.map(({version_id,percentage})=>({version_id,percentage}));
           assert.equal(old.reduce((sum,v)=>sum+v.percentage,0),100);
-          const authorFiles=readdirSync('/tmp/kt133-author').filter(f=>!f.endsWith('.map')&&!f.startsWith('.'));
+          const authorFiles=readdirSync('/tmp/kt133-author').filter(f=>!f.endsWith('.map')&&!f.startsWith('.')&&f!=='README.md');
           const entry=authorFiles.filter(f=>f.endsWith('.js')||f.endsWith('.mjs'));
           assert.equal(entry.length,1,'Author bundle entry ambiguous');
-          assert.equal(authorFiles.length,1,'Additional author modules require review');
+          assert.equal(authorFiles.length,1,'Additional author modules require review: '+authorFiles.join(', '));
           const authorSource=readFileSync('/tmp/kt133-author/'+entry[0],'utf8');
           assert.match(authorSource,/950000|95e4/);
           const nativeModules=unpack(nativeRaw),gatewayModules=unpack(gatewayRaw);
