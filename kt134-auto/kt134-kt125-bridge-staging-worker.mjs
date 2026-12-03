@@ -32,6 +32,7 @@ const json=(body,status=200)=>new Response(JSON.stringify(body),{
 const classicOrigin='https://kt133-tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev';
 const classicModulePath=/^\/module(?:\/|$)/;
 const classicVisualPath=/^\/__kt133_approved_visuals\.(?:css|js)$/;
+const classicAuthorPath=/^\/kt126\/author(?:\/(?:author|subject-improve|scope-improve|stage4-proposal|stage4-expert-decision|stage5-document))?$/;
 const classicRegistryClientPath='/kt126/client.js';
 const classicRegistryPath=/^\/kt126\/registry(?:\/|$)/;
 function classicLocalTarget(value,base,previewQuery){
@@ -43,14 +44,15 @@ function classicLocalTarget(value,base,previewQuery){
  if(pathname==='/member')return '/kt134/profile'+previewQuery;
  if(pathname==='/'||pathname==='/module'||pathname==='/module/')
   return '/kt134/dashboard'+previewQuery;
- if(classicModulePath.test(pathname)||classicVisualPath.test(pathname)||pathname===classicRegistryClientPath||classicRegistryPath.test(pathname))
+ if(classicModulePath.test(pathname)||classicVisualPath.test(pathname)||pathname===classicRegistryClientPath||classicRegistryPath.test(pathname)||classicAuthorPath.test(pathname))
   return pathname+search+hash;
  return null;
 }
 async function serveClassic(request,url,env,previewQuery){
  const read=request.method==='GET'||request.method==='HEAD';
- if(!read&&(!classicRegistryPath.test(url.pathname)||
-    !['POST','PUT','PATCH','DELETE'].includes(request.method)))
+ const authorRequest=classicAuthorPath.test(url.pathname);
+ if(authorRequest?request.method!=='POST':(!read&&(!classicRegistryPath.test(url.pathname)||
+    !['POST','PUT','PATCH','DELETE'].includes(request.method))))
   return json({error:'METHOD_NOT_ALLOWED'},405);
  if(!read&&(request.headers.get('Origin')!==url.origin||
     request.headers.get('Sec-Fetch-Site')==='cross-site'))
@@ -60,7 +62,7 @@ async function serveClassic(request,url,env,previewQuery){
  const sessions=cookie.split(';').map(part=>part.trim())
   .filter(part=>part.startsWith('__Host-wow-local='));
  if(cookie.length>8000||sessions.length!==1){
-  if(classicRegistryPath.test(url.pathname))return json({error:'KT125_LOGIN_REQUIRED'},401);
+  if(authorRequest||classicRegistryPath.test(url.pathname))return json({error:'KT125_LOGIN_REQUIRED'},401);
   return Response.redirect(new URL('/auth/login'+previewQuery,url),303);
  }
  const headers=new Headers();
@@ -128,7 +130,7 @@ export default {
    if(!nativeFetch)return json({error:'KT125_NATIVE_NOT_CONFIGURED'},503);
    return createKt134NativeAuthProxy({nativeFetch})(request);
   }
-  if(classicModulePath.test(path)||classicVisualPath.test(path)||path===classicRegistryClientPath||classicRegistryPath.test(path)){
+  if(classicModulePath.test(path)||classicVisualPath.test(path)||path===classicRegistryClientPath||classicRegistryPath.test(path)||classicAuthorPath.test(path)){
    return serveClassic(request,url,env,previewQuery);
   }
   // New dossier uses the SAME native KT126 sequence and original-file store
