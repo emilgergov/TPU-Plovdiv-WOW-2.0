@@ -1,0 +1,53 @@
+name: Activate KT134 Word compatibility on live KT125
+on:
+  push:
+    branches: [work/kt134-verified-package-test]
+    paths: ['.github/workflows/kt134-activate-production-word.yml']
+permissions:
+  contents: read
+jobs:
+  activate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const origin='https://tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev';
+          const fallback='https://kt133-tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev';
+          const url='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/scripts/tpu-plovdiv-kt125-local-auth';
+          const baseline='447c1bde-3751-4dc0-a516-9c1f1c40ee29';
+          const candidate='34926054-827d-421d-9345-e198d77bf82e';
+          async function call(path,options={}){
+            const r=await fetch(url+path,{...options,headers:{Authorization:'Bearer '+process.env.CF_TOKEN,...options.headers}});
+            const payload=await r.json();
+            assert.ok(r.ok&&payload.success,'Cloudflare '+r.status+' '+JSON.stringify(payload.errors?.map(e=>[e.code,e.message])));
+            return payload.result;
+          }
+          async function verifyLogin(){
+            for(const host of [origin,fallback]){
+              const r=await fetch(host+'/auth/login',{redirect:'manual',signal:AbortSignal.timeout(15000)});
+              assert.equal(r.status,200,'Expected the existing production login form');
+              assert.match(await r.text(),/name=["']username["']/);
+            }
+          }
+          const old=(await call('/deployments')).deployments[0].versions.map(({version_id,percentage})=>({version_id,percentage}));
+          assert.deepEqual(old.filter(x=>x.percentage>0),[{version_id:baseline,percentage:100}]);
+          await verifyLogin();
+          const versions=old.map(x=>x.version_id===baseline?{version_id:candidate,percentage:100}:x);
+          async function set(versions){
+            return call('/deployments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({strategy:'percentage',versions})});
+          }
+          await set(versions);
+          try {
+            await new Promise(resolve=>setTimeout(resolve,3000));
+            await verifyLogin();
+            assert.ok((await call('/deployments')).deployments[0].versions.some(x=>x.version_id===candidate&&x.percentage===100));
+            console.log('Production KT125 now uses the tested Word-compatible revision. Both public sign-in routes respond.');
+          } catch(error) {
+            await set(old);
+            throw error;
+          }
+          JS
