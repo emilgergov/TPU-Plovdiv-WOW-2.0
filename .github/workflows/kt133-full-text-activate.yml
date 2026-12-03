@@ -1,0 +1,122 @@
+name: Activate KT133 full-text Stage 4
+on:
+  push:
+    branches: [kt134-stage5-institutional-voice]
+    paths: ['.github/workflows/kt133-full-text-activate.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47122587850
+          name: kt133-full-text-author-candidate
+          path: /tmp/kt133-author
+      - name: Publish new dependencies and update only KT133
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,readdirSync,writeFileSync} from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          const base='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers';
+          const author='tpu-plovdiv-ai-author-v27',native='tpu-plovdiv-kt125-local-auth';
+          const gateway='kt133-tpu-plovdiv-kt125-local-auth';
+          const authorPin='e3d45bbb-2d27-4c3b-a992-f924d0784b38',nativePin='31e8db8e-8c28-4ee8-8042-ecc684142969';
+          async function request(path,options={}){
+           const response=await fetch(base+path,{...options,signal:AbortSignal.timeout(45000),
+            headers:{Authorization:'Bearer '+process.env.CF_TOKEN,...options.headers}});
+           if(!response.ok){
+            const result=await response.json().catch(()=>({}));
+            throw Error(path+' returned '+response.status+' '+(result.errors||[]).map(x=>x.code).join(','));
+           }
+           if(!response.headers.get('content-type')?.includes('application/json'))return response.text();
+           const result=await response.json();assert.equal(result.success,true);return result.result;
+          }
+          const get=(name,suffix='')=>request('/scripts/'+name+suffix);
+          function unpack(body){
+           const boundary=body.split(/\r?\n/,1)[0];
+           assert.ok(boundary.startsWith('--'),'Missing source multipart boundary');
+           return body.split(boundary).flatMap(part=>{
+            const split=/\r?\n\r?\n/.exec(part);
+            if(!split)return [];
+            const header=part.slice(0,split.index);
+            const name=header.match(/\bname="([^"]+)"/i)?.[1];
+            if(!name||name==='metadata')return [];
+            const mime=header.match(/Content-Type:\s*([^\r\n;]+)/i)?.[1]||'application/javascript+module';
+            assert.ok(/javascript|ecmascript|text\/plain/.test(mime),'Unexpected binary module');
+            return [{name,mime,source:part.slice(split.index+split[0].length).replace(/\r?\n$/,'')}];
+           });
+          }
+          const settings={};
+          const [gatewayRaw,nativeRaw,authorVersion,nativeVersion,gatewayDeployments]=await Promise.all([
+           get(gateway),get(native),get(author,'/versions/'+authorPin),get(native,'/versions/'+nativePin),get(gateway,'/deployments')
+          ]);
+          for(const name of [author,native,gateway])settings[name]=await get(name,'/settings');
+          const latest=(await get(native,'/versions?per_page=1')).items[0].id;
+          assert.equal(latest,nativePin,'Native source no longer matches approved pin');
+          assert.equal(settings[gateway].bindings.find(b=>b.name==='KT131_NATIVE_VERSION')?.text,nativePin);
+          assert.equal(settings[native].bindings.find(b=>b.name==='KT131_AUTHOR_VERSION')?.text,authorPin);
+          const old=gatewayDeployments.deployments[0].versions.map(({version_id,percentage})=>({version_id,percentage}));
+          assert.equal(old.reduce((sum,v)=>sum+v.percentage,0),100);
+          const authorFiles=readdirSync('/tmp/kt133-author').filter(f=>!f.endsWith('.map')&&!f.startsWith('.'));
+          const entry=authorFiles.filter(f=>f.endsWith('.js')||f.endsWith('.mjs'));
+          assert.equal(entry.length,1,'Author bundle entry ambiguous');
+          assert.equal(authorFiles.length,1,'Additional author modules require review');
+          const authorSource=readFileSync('/tmp/kt133-author/'+entry[0],'utf8');
+          assert.match(authorSource,/950000|95e4/);
+          const nativeModules=unpack(nativeRaw),gatewayModules=unpack(gatewayRaw);
+          assert.equal(nativeModules.length,1);
+          assert.equal(gatewayModules.length,1);
+          const gate=gatewayModules[0];
+          assert.equal(gate.source.split('payload:bytes<=100000?').length,2,'Unexpected KT133 Stage 4 client guard');
+          gate.source=gate.source.replace('payload:bytes<=100000?','payload:bytes<=950000?');
+          for(const [name,source] of [['author',authorSource],['native',nativeModules[0].source],['gateway',gate.source]]){
+           const path='/tmp/kt133-'+name+'.mjs';writeFileSync(path,source);execFileSync(process.execPath,['--check',path]);
+          }
+          function form(name,modules,bindings,runtime=settings[name]){
+           const body=new FormData();
+           body.set('metadata',new Blob([JSON.stringify({main_module:modules[0].name,bindings,
+            compatibility_date:runtime.compatibility_date||settings[name].compatibility_date,
+            compatibility_flags:runtime.compatibility_flags||settings[name].compatibility_flags||[]})],{type:'application/json'}),'metadata.json');
+           for(const m of modules)body.set(m.name,new Blob([m.source],{type:m.mime}),m.name);
+           return body;
+          }
+          const inherit=(version,overrides={})=>version.resources.bindings.map(b=>
+           Object.hasOwn(overrides,b.name)?{name:b.name,type:'plain_text',text:overrides[b.name]}:
+            {name:b.name,type:'inherit',version_id:version.id});
+          async function upload(name,modules,parent,overrides){
+           const fresh=await request('/workers/'+name+'/versions?deploy=false',{method:'POST',
+            body:form(name,modules,inherit(parent,overrides),parent.resources.script_runtime)});
+           assert.match(fresh.id,/^[0-9a-f-]{36}$/);
+           const version=await get(name,'/versions/'+fresh.id);
+           assert.deepEqual(version.resources.bindings.map(b=>b.name).sort(),parent.resources.bindings.map(b=>b.name).sort());
+           return fresh.id;
+          }
+          const newAuthor=await upload(author,[{name:entry[0],source:authorSource,mime:'application/javascript+module'}],authorVersion);
+          const newNative=await upload(native,nativeModules,nativeVersion,{KT131_AUTHOR_VERSION:newAuthor});
+          const bindings=settings[gateway].bindings.map(b=>{
+           if(b.name==='KT131_NATIVE_VERSION')return {name:b.name,type:'plain_text',text:newNative};
+           assert.equal(b.type,'service');
+           return {name:b.name,type:b.type,service:b.service,...(b.environment?{environment:b.environment}:{})};
+          });
+          try{
+           await request('/scripts/'+gateway,{method:'PUT',body:form(gateway,gatewayModules,bindings)});
+           const live=await get(gateway,'/settings');
+           assert.equal(live.bindings.find(b=>b.name==='KT131_NATIVE_VERSION')?.text,newNative);
+           const host='https://'+gateway+'.emilgergov.workers.dev';
+           assert.equal((await fetch(host+'/__kt133_approved_visuals.css')).status,200);
+           const login=await fetch(host+'/auth/login',{redirect:'manual'});
+           assert.ok(login.status>=200&&login.status<500);
+           console.log('KT133 Stage 4 updated. Active author and native deployments were not changed.');
+          }catch(error){
+           await request('/scripts/'+gateway+'/deployments',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({strategy:'percentage',versions:old})});
+           throw error;
+          }
+          JS
