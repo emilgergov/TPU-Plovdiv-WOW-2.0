@@ -19,6 +19,8 @@ jobs:
           import {randomUUID, randomBytes, createHash} from 'node:crypto';
           import {hashPassword} from './cloudflare/kt125-access/src/local-auth/password.mjs';
 
+          import {REGISTRY_SCHEMA} from './cloudflare/kt125-access/src/kt126/schema.mjs';
+
           const origin='https://tpu-plovdiv-kt134-test.emilgergov.workers.dev';
           const issuer='https://tpu-plovdiv-kt125-kt134-test.emilgergov.workers.dev/kt125/local-auth';
           const org='89466537-84d0-41bd-b444-5bbd9e9710f4';
@@ -31,6 +33,10 @@ jobs:
             if (!response.ok||!data.success) throw new Error('D1 query failed: '+response.status+' '+JSON.stringify(data.errors?.map(e=>[e.code,e.message])));
           }
 
+          for (const statement of REGISTRY_SCHEMA) {
+            assert.match(statement,/^CREATE (?:TABLE|INDEX) IF NOT EXISTS /);
+            await query(statement,[]);
+          }
           const id=randomUUID(), req=randomUUID(), now=Date.now();
           const name='kt134-smoke-'+id.slice(0,8), email=name+'@example.invalid';
           const password=randomBytes(24).toString('base64url');
