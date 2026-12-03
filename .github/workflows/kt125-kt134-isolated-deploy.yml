@@ -23,7 +23,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$CLOUDFLARE_API_TOKEN"
+          CLOUDFLARE_API_TOKEN="$(node -e 'const t=process.env.CLOUDFLARE_API_TOKEN.trim();if(!/^[A-Za-z0-9_-]{30,120}$/.test(t))process.exit(2);process.stdout.write(t)')" || { echo "::error::Stored secret must contain only the Cloudflare token"; exit 2; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          export CLOUDFLARE_API_TOKEN
           cat > wrangler.kt125-kt134-test.toml <<'CONFIG'
           name = "tpu-plovdiv-kt125-kt134-test"
           main = "cloudflare/kt125-access/src/local-auth/service.mjs"
