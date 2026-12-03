@@ -396,8 +396,11 @@ export function createKt134NativeAutomaticHandler({
     docxBase64:encodeKt134Docx(output.docx),
     expertApproved:false,requiresExpertConfirmation:true,finalDecision:null});
   }catch(error){
-   return respond({error:/^[A-Z0-9_]{4,85}$/.test(error?.code||'')?
-     error.code:'KT134_PROTECTED_DRAFT_UNAVAILABLE'},422);
+   const code=/^[A-Z0-9_]{4,85}$/.test(error?.code||'')?
+     error.code:'KT134_PROTECTED_DRAFT_UNAVAILABLE';
+   const status=code==='KT125_LOGIN_REQUIRED'?401:
+    ['KT125_CASE_ACCESS_DENIED','KT125_CASE_EDIT_ACCESS_NOT_VERIFIED'].includes(code)?403:422;
+   return respond({error:code},status);
   }
   };
   if(!streaming)return run(()=>{});
