@@ -39,4 +39,15 @@ jobs:
             artifactHandler:/async function saveArtifact\(/.test(source)
           };
           console.log(JSON.stringify(report));
+          const artifact=source.match(/async function saveArtifact\([\s\S]*?(?=\n(?:async )?function |\n\/\/)/)?.[0];
+          assert.ok(artifact,'Cannot identify an isolated Word write handler');
+          console.log('Artifact handler shape '+JSON.stringify({
+            length:artifact.length,
+            numericVersionGuard:artifact.includes('Number.isSafeInteger(documentVersion)'),
+            insert:artifact.includes('INSERT INTO kt126_artifacts'),
+            audit:artifact.includes('INSERT INTO kt125_audit'),
+            accessGuard:artifact.includes('actionGuard'),
+            numericReadback:artifact.includes('document_version=? AND sha256=?'),
+            versionHeader:[...source.matchAll(/documentVersion:\s*Number\(request.headers.get\(["']X-Document-Version["']\)\)/g)].length
+          }));
           JS
