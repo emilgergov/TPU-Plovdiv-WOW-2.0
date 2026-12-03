@@ -19,7 +19,7 @@ export function buildKt134CompleteStage4Request({caseId,revision,bundle,requestI
  const documents=many(bundle.documents).filter(d=>plain(d)&&nonempty(d.sourceId)&&nonempty(d.text))
    .map(d=>({source:d.sourceId,text:safeText(d.text,12000),
     totalChars:clean(d.text).length,truncated:clean(d.text).length>12000,
-    fileName:safeText(d.fileName,180),type:safeText(d.type,100),date:safeText(d.date,50)})).slice(0,60);
+    fileName:safeText(d.fileName,180),type:safeText(d.type,100),date:safeText(d.date,50)}));
  if(!documents.length)error('KT134_DOSSIER_DOCUMENTS_MISSING');
  const parcels=many(bundle.parcels).filter(x=>plain(x)&&parcelKey(x))
    .map(x=>({identifier:parcelKey(x),settlement:safeText(x.settlement,120),
@@ -133,7 +133,7 @@ export function buildKt134CompleteStage4Request({caseId,revision,bundle,requestI
   task:'draft_normative_proposal',kt134AutomaticInterim:true,
   documentType:'PROJECT_NOT_ACT',caseId,requestId:nonempty(requestId)?requestId:'KT134-'+caseId+'-'+revision,
   evidenceRevision:revision,subject,scope,
-  parcelIds:parcels.map(x=>x.identifier).slice(0,100),
+  parcelIds:parcels.map(x=>x.identifier),
   evidence:[...caseFacts,...supplied],
   archive:{name:archive.name,sha256:safeText(archive.sha256,128),
     verifiedReferences:archive.verifiedReferences},

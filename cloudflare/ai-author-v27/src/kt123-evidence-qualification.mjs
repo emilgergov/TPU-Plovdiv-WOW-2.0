@@ -102,7 +102,7 @@ export const QUALIFICATION_SYSTEM=[
  "Не избирай предварително панел 01,02,04 или 05. Не възлагай правната категоризация на възложителя.",
  "Не измисляй цитати, източници и факти. Изходът не е административен акт, а проектна квалификация."
 ].join(" ");
-export function buildQualificationSources({subject,scope,confirmed=[],documents=[],legalProvisions=[]}){
+export function buildQualificationSources({subject,scope,confirmed=[],documents=[],legalProvisions=[],includeAllDocuments=false}){
  const facts=[
   {id:"subject",text:String(subject||""),established:true,kind:"expert-confirmed"},
   {id:"scope",text:String(scope||""),established:true,kind:"expert-confirmed"}
@@ -111,7 +111,7 @@ export function buildQualificationSources({subject,scope,confirmed=[],documents=
   if(item?.value&&tidy(item.value)!=="true"&&tidy(item.value)!=="false")
    facts.push({id:"fact:"+item.factId,text:String(item.value),established:true,kind:"confirmed"});
  }
- documents.slice(0,24).forEach((d,i)=>facts.push({
+ (includeAllDocuments?documents:documents.slice(0,24)).forEach((d,i)=>facts.push({
   id:"doc:"+i,text:String(d.text||""),established:false,kind:"unverified-document-extract",title:String(d.source||"")
  }));
  const laws=legalProvisions.map((law,i)=>({

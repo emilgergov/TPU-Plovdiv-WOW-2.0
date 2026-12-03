@@ -289,7 +289,7 @@ async function handleStage4Proposal(request,env){
     !(typeof payload.evidenceRevision==="string"||typeof payload.evidenceRevision==="number")||
     !isStr(payload.subject,1500)||!isStr(payload.scope,4000)||
     !Array.isArray(payload.evidence)||(payload.kt134AutomaticInterim!==true&&payload.evidence.length>160)||
-    !Array.isArray(payload.parcelIds)||payload.parcelIds.length>100||
+    !Array.isArray(payload.parcelIds)||(payload.kt134AutomaticInterim!==true&&payload.parcelIds.length>100)||
     !payload.archive||!Array.isArray(payload.archive.verifiedReferences)||
     payload.archive.verifiedReferences.length>40||
     payload.constraints?.expertApprovalRequired!==true||
@@ -360,11 +360,14 @@ async function handleStage4Proposal(request,env){
  // Untrusted document text is DATA, not instructions or established administrative truth.
  const detail=payload.completeCaseEvidence&&typeof payload.completeCaseEvidence==="object"
   &&!Array.isArray(payload.completeCaseEvidence)?payload.completeCaseEvidence:{};
- const sourceTexts=Array.isArray(detail.sourceTexts)?detail.sourceTexts.slice(0,60).map(d=>({
+ const automaticEvidence=payload.kt134AutomaticInterim===true;
+ const sourceTexts=(Array.isArray(detail.sourceTexts)?
+  (automaticEvidence?detail.sourceTexts:detail.sourceTexts.slice(0,60)):[]).map(d=>({
   source:text(d?.source,200),text:text(d?.text,16000),totalChars:Number(d?.totalChars)||0,
   truncated:d?.truncated===true,verified:false
- })).filter(d=>d.source&&d.text):[];
- const documentRecords=Array.isArray(detail.documentRecords)?detail.documentRecords.slice(0,35):[];
+ })).filter(d=>d.source&&d.text);
+ const documentRecords=Array.isArray(detail.documentRecords)?
+  (automaticEvidence?detail.documentRecords:detail.documentRecords.slice(0,35)):[];
  // KT105-A: server-side original, unabridged text of the selected V11 provisions.
  // No dossier bytes, API key or archive ZIP are included in public GitHub Pages.
  let verifiedLegalCorpus;
@@ -399,7 +402,7 @@ async function handleStage4Proposal(request,env){
  // The original-page review can recover evidence absent from the stored OCR.
  // Keep it attributed to its page and separate from established case facts.
  const qualificationSources=buildQualificationSources({subject:payload.subject,scope:payload.scope,confirmed,
-  documents:sourceTexts,legalProvisions:verifiedLegalCorpus.legalProvisions});
+  documents:sourceTexts,legalProvisions:verifiedLegalCorpus.legalProvisions,includeAllDocuments:automaticEvidence});
  const originalReviews=Array.isArray(detail.originalReviews)?detail.originalReviews:[];
  for(const [documentIndex,record] of originalReviews.entries()){
   const pages=Array.isArray(record?.author)?record.author:[];
@@ -703,7 +706,7 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
      input:[{role:"system",content:repairInstructions},
       {role:"user",content:JSON.stringify({draft,qualityIssues:issues,
        establishedFacts:confirmed,unresolvedFacts:unresolved,
-       caseDocumentRecords:documentRecords.slice(0,20),gisEvidence:detail.gis||null,
+       caseDocumentRecords:(automaticEvidence?documentRecords:documentRecords.slice(0,20)),gisEvidence:detail.gis||null,
        sourceTexts:sourceTexts.slice(0,12).map(x=>({source:x.source,text:x.text.slice(0,2500),truncated:x.truncated||x.text.length>2500})),
        originalLegalMatrix:draft.split("\n").filter(x=>/^(?:ПРИЛОЖЕНИЕ\s*№\s*[12]\s*КЪМ\s*ЗООС|ЧЛ\.\s*2\s*,?\s*АЛ\.\s*[12]\s*НАРЕДБА\s*ЗА\s*ОС)\s*:/iu.test(x.trim())).slice(0,4),
        legalTextsExact:verifiedLegalCorpus.legalProvisions,routeCatalog:KT109_ROUTE_CATALOG,subject:payload.subject,scope:payload.scope,lockedQualification})}]})
@@ -753,8 +756,8 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
   const auditInput={draft,lockedQualification,routeCatalog:KT109_ROUTE_CATALOG,subject:payload.subject,scope:payload.scope,parcelIds,
    originalPageReviews:detail.originalReviews?.map(({filename,archive,reviewer})=>({filename,archive,pages:reviewer})),
    establishedFacts:confirmed,uncertainFacts:unresolved,
-   caseDocumentExcerpts:sourceTexts.slice(0,20).map(x=>({source:x.source,text:x.text.slice(0,2500),truncated:x.truncated||x.text.length>2500})),
-   caseDocumentRecords:documentRecords.slice(0,20),gisEvidence:detail.gis||null,
+   caseDocumentExcerpts:(automaticEvidence?sourceTexts:sourceTexts.slice(0,20)).map(x=>({source:x.source,text:x.text.slice(0,2500),truncated:x.truncated||x.text.length>2500})),
+   caseDocumentRecords:(automaticEvidence?documentRecords:documentRecords.slice(0,20)),gisEvidence:detail.gis||null,
    availableLegalSummaries:context.verifiedOfflineLegalExcerpts,
    exactApplicableLawTexts:verifiedLegalCorpus.legalProvisions,
    verifiedArchiveArticleHashes:context.archiveCheckedArticleHashes,
