@@ -42,7 +42,7 @@ jobs:
             }
            }
            const source=(await response.text()).replace(/\\u([0-9a-f]{4})/gi,(_,hex)=>String.fromCharCode(parseInt(hex,16)));
-           for(const needle of ['Идентификаторът в заявката','Идентификаторът','const permanent=','registryCase=','caseId&&body.caseId']){
+           for(const needle of ['let status = 503, body','Case request mismatch','X-KT133-Evidence','X-KT126-Case']){
             for(const m of [...source.matchAll(new RegExp(needle,'g'))].slice(0,8))console.log('BUDGET',name,needle,source.slice(m.index-70,m.index+2500).replace(/\s+/g,' '));
            }
           }
