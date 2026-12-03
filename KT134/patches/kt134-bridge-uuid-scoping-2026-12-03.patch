@@ -1,0 +1,11 @@
+--- KT134_E2E_LOCAL_GATE_20261203/KT134_TEST_CANDIDATE.js
++++ KT134_E2E_LOCAL_GATE_20261203/KT134_TEST_CANDIDATE.js
+@@ embedded Word registry bridge
+-const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
++const kt134DocxUuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+@@ bridge store validation (2 occurrences)
+-uuid.test(caseId)
++kt134DocxUuid.test(caseId)
+@@ bridge receipt validation
+-uuid.test(artifact?.artifact_id||'')
++kt134DocxUuid.test(artifact?.artifact_id||'')
