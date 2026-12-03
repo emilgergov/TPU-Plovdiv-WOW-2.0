@@ -14,7 +14,7 @@ jobs:
         run: |
           node --input-type=module <<'JS'
           const api='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/scripts/';
-          for(const name of ['kt133-tpu-plovdiv-kt125-local-auth','kt132-tpu-plovdiv-kt125-local-auth','kt131-tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt125-local-auth','tpu-plovdiv-ai-author-v27']){
+          for(const name of ['kt133-tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt125-local-auth','tpu-plovdiv-ai-author-v27']){
            const response=await fetch(api+name,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
            if(!response.ok)throw Error('Source unavailable '+response.status);
            const meta=await fetch(api+name+'/settings',{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
@@ -42,7 +42,7 @@ jobs:
             }
            }
            const source=(await response.text()).replace(/\\u([0-9a-f]{4})/gi,(_,hex)=>String.fromCharCode(parseInt(hex,16)));
-           for(const needle of []){
+           for(const needle of ['Идентификаторът в заявката','Идентификаторът','const permanent=','registryCase=','caseId&&body.caseId']){
             for(const m of [...source.matchAll(new RegExp(needle,'g'))].slice(0,8))console.log('BUDGET',name,needle,source.slice(m.index-70,m.index+2500).replace(/\s+/g,' '));
            }
           }
