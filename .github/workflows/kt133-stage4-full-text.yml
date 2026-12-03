@@ -1,0 +1,78 @@
+name: Restore KT133 Stage 4 full text transport
+on:
+  push:
+    branches: [kt134-stage5-institutional-voice]
+    paths: ['.github/workflows/kt133-stage4-full-text.yml']
+permissions: {}
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Patch the existing gateway and verify
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {writeFileSync} from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          const url='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/scripts/kt133-tpu-plovdiv-kt125-local-auth';
+          async function call(suffix='',options={}){
+           const r=await fetch(url+suffix,{...options,headers:{Authorization:'Bearer '+process.env.CF_TOKEN,...options.headers}});
+           assert.ok(r.ok,'Cloudflare '+r.status+' '+suffix);
+           if(!r.headers.get('content-type')?.includes('application/json'))return r.text();
+           const body=await r.json();assert.equal(body.success,true);return body.result;
+          }
+          const [multipart,settings,deployments]=await Promise.all([call(),call('/settings'),call('/deployments')]);
+          const old=deployments.deployments[0].versions.map(({version_id,percentage})=>({version_id,percentage}));
+          assert.equal(old.reduce((sum,v)=>sum+v.percentage,0),100);
+          const boundary=multipart.split(/\r?\n/,1)[0];
+          const modules=boundary.startsWith('--')?multipart.split(boundary).flatMap(part=>{
+           const match=/\r?\n\r?\n/.exec(part);
+           if(!match||!part.slice(0,match.index).includes('filename='))return [];
+           return [part.slice(match.index+match[0].length).replace(/\r?\n$/,'')];
+          }):[multipart];
+          assert.equal(modules.length,1);
+          const original=modules[0];
+          const anchor='const response=await __kt133Core.fetch(request,env,ctx);';
+          assert.equal(original.split(anchor).length,2);
+          const block=String.raw`
+           if(request.method==='GET'&&response.ok&&u.pathname==='/module/vt03/kt80/integration/kt96-eg-ai-stage4-author.mjs'&&
+              /javascript|ecmascript/.test(response.headers.get('content-type')||'')){
+            const source=await response.text();
+            const begin=source.indexOf(' function fitStage4Request(req){');
+            const end=source.indexOf('\n let serial=',begin);
+            if(begin>=0&&end>begin&&source.slice(begin,end).includes('const cap=85000;')){
+             const replacement=' function fitStage4Request(req){\n  const payload=JSON.stringify(req);\n  const bytes=new TextEncoder().encode(payload).length;\n  return {payload:bytes<=100000?payload:null,bytes,reduced:false};\n }';
+             const headers=new Headers(response.headers);
+             headers.delete('content-length');headers.delete('etag');headers.set('cache-control','no-store, private');
+             return new Response(source.slice(0,begin)+replacement+source.slice(end),{status:response.status,headers});
+            }
+            return new Response(source,{status:response.status,headers:response.headers});
+           }
+          `;
+          const candidate=original.replace(anchor,anchor+block);
+          writeFileSync('/tmp/kt133-gateway.mjs',candidate);
+          execFileSync(process.execPath,['--check','/tmp/kt133-gateway.mjs']);
+          assert.equal(settings.bindings.length,2);
+          const bindings=settings.bindings.map(b=>{
+           if(b.type==='service')return {type:b.type,name:b.name,service:b.service,...(b.environment?{environment:b.environment}:{})};
+           assert.equal(b.type,'plain_text');
+           return {type:b.type,name:b.name,text:b.text};
+          });
+          const form=new FormData();
+          form.set('metadata',new Blob([JSON.stringify({main_module:'gateway.mjs',bindings,compatibility_date:settings.compatibility_date,compatibility_flags:settings.compatibility_flags||[]})],{type:'application/json'}),'metadata.json');
+          form.set('gateway.mjs',new Blob([candidate],{type:'application/javascript+module'}),'gateway.mjs');
+          try{
+           await call('',{method:'PUT',body:form});
+           const host='https://kt133-tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev';
+           const response=await fetch(host+'/__kt133_approved_visuals.css');
+           assert.equal(response.status,200);
+           const login=await fetch(host+'/auth/login',{redirect:'manual'});
+           assert.ok(login.status>=200&&login.status<500);
+           console.log('Gateway published; authenticated Stage 4 execution remains to be verified.');
+          }catch(error){
+           await call('/deployments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({strategy:'percentage',versions:old})});
+           throw error;
+          }
+          JS
