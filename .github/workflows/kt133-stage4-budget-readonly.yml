@@ -17,8 +17,12 @@ jobs:
           for(const name of ['kt133-tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt125-local-auth','tpu-plovdiv-ai-author-v27']){
            const response=await fetch(api+name,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
            if(!response.ok)throw Error('Source unavailable '+response.status);
+           const meta=await fetch(api+name+'/settings',{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
+           if(!meta.ok)throw Error('Settings unavailable '+meta.status);
+           const settings=(await meta.json()).result;
+           console.log('CONTRACT',name,JSON.stringify(settings.bindings.map(b=>({name:b.name,type:b.type,...(b.type==='service'?{service:b.service}:{}),...(/^KT131_(NATIVE|AUTHOR)_VERSION$/.test(b.name)?{version:b.text}:{})}))));
            const source=(await response.text()).replace(/\\u([0-9a-f]{4})/gi,(_,hex)=>String.fromCharCode(parseInt(hex,16)));
-           for(const needle of ['let input2, raw','caseDocumentExcerpts:','const sourceTexts = Array.isArray(detail.sourceTexts)']){
+           for(const needle of []){
             for(const m of [...source.matchAll(new RegExp(needle,'g'))].slice(0,8))console.log('BUDGET',name,needle,source.slice(m.index-70,m.index+2500).replace(/\s+/g,' '));
            }
           }
