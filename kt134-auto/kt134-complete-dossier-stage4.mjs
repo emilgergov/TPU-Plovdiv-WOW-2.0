@@ -49,7 +49,8 @@ export function buildKt134CompleteStage4Request({caseId,revision,bundle,requestI
     const area=Number.isFinite(x.intersectionAreaSqm)?'; площ на пресичане '+x.intersectionAreaSqm+' кв. м':'';
     return {factId:'GIS_'+(i+1),value:x.kind+' '+x.name+': '+intersect+distance+area+
       (nonempty(x.order)?'; заповед '+safeText(x.order,160):''),
-      status:mode==='required'?'established':'uncertain',sourceId:x.sourceId,
+      status:mode==='required'||(spatial.sourceId==='PI_MASTER_VERIFIED_BROWSER_INDEX'&&
+       many(spatial.verifiedParcelIds).includes(x.parcelId)&&x.intersects===true)?'established':'uncertain',sourceId:x.sourceId,
       sourceLocation:mode==='required'?'ГИС/ПДФ1':'ГИС слой — PDF1 не е потвърден',
       description:'Пространствен анализ: '+x.kind};
   });
@@ -76,7 +77,9 @@ export function buildKt134CompleteStage4Request({caseId,revision,bundle,requestI
       many(bundle.gisEvidenceIssues).map(v=>safeText(v,100)).join(', '),
     status:'uncertain',sourceId:spatial.sourceId,
     sourceLocation:'Етап 3 — ГИС, неподтвърден PDF1',
-    description:'Не се допуска пространствен или окончателен правен извод без допълнителна проверка.'
+    description:spatial.sourceId==='PI_MASTER_VERIFIED_BROWSER_INDEX'?
+     'Ограничението засяга непроверените имоти и трасета. Използвай проверените констатации за конкретния имот и слой отделно.':
+     'Не се допуска пространствен или окончателен правен извод без допълнителна проверка.'
   }]:[]),
   ...(bundle.dossierReview?.required===true?[{
    factId:'DOSSIER_QUALITY_REVIEW',value:'Проверка на входните документи: необходима е междинна рецензия по маркер от Етап 1. Рецензентът следва да посочи корекции и несигурности; не се допуска мълчаливо потвърждение.',

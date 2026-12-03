@@ -170,7 +170,12 @@ async function enrichWithPiMaster(c,fetchImpl,originalReviews=[]){
  const originalPrimary=originalId&&(!scoped.length||scoped.includes(originalId))?[originalId]:[];
  const initialIds=recorded.length?recorded:scoped.length===1?scoped:primary.length===1?primary:sketchPrimary;
  const resolvedIds=initialIds.length?initialIds:originalPrimary;
- const ids=resolvedIds.length?resolvedIds:scoped;
+ const reviewIds=(role)=>new Set(originalReviews.flatMap(document=>
+  document[role].filter(page=>page.status==='reviewed').flatMap(page=>cadastralIds(page.findings))));
+ const reviewerIds=reviewIds('reviewer');
+ const agreedIds=[...reviewIds('author')].filter(id=>reviewerIds.has(id));
+ const candidates=[...new Set([...scoped,...arr(c.parcels).flatMap(row=>cadastralIds(row.identifier)),...agreedIds])];
+ const ids=resolvedIds.length?[...new Set([...resolvedIds,...candidates])]:candidates;
  if(!ids.length)return;
  const recordLookupIssue=(code,message)=>{
   c.gisEvidenceIssues=[...new Set([...c.gisEvidenceIssues,code])];
@@ -215,17 +220,17 @@ async function enrichWithPiMaster(c,fetchImpl,originalReviews=[]){
   const verified=found.map(row=>row.cadnum);
   const scopeStatus=recorded.length?'expert_confirmed':scoped.length===1?'reviewed_scope':
    resolvedIds.length?'primary_parcel_only':'candidate_roles_unconfirmed';
-  const incomplete=verified.length!==ids.length||['primary_parcel_only','candidate_roles_unconfirmed'].includes(scopeStatus);
+  const incomplete=verified.length!==ids.length||ids.some(id=>!resolvedIds.includes(id))||['primary_parcel_only','candidate_roles_unconfirmed'].includes(scopeStatus);
   c.gisMode='spatial_review';
   c.gisReviewReason='Служебна справка за пресичане със ЗЗ и ЗТ по кадастрален идентификатор. Резултатът важи за проверените имоти и не установява близост или въздействие.';
-  if(scopeStatus==='candidate_roles_unconfirmed')
+  if(ids.some(id=>!resolvedIds.includes(id)))
    c.gisReviewReason+=' Проверените идентификатори са кандидати с неустановена роля. Справката не ги включва автоматично в площадката или трасетата.';
   if(!initialIds.length&&originalSource&&verified.includes(originalId))
    c.gisReviewReason+=' Площадката е разпозната при съвпадащ прочит на оригинала ('+originalSource.fileName+', стр. '+originalSource.pageNumber+').';
   c.gisEvidenceIssues=incomplete?['PI_MASTER_SCOPE_PARTIALLY_VERIFIED']:['PI_MASTER_INTERSECTION_CHECK_ONLY'];
   c.gis={sourceId,verifiedParcelIds:verified,parcelScopeStatus:scopeStatus,
    ...(!initialIds.length&&originalSource&&verified.includes(originalId)?{originalParcelSource:originalSource}:{}),
-   candidateParcelIds:ids.filter(id=>!verified.includes(id)),
+   candidateParcelIds:ids.filter(id=>!resolvedIds.includes(id)||!verified.includes(id)),
    protectedZones:found.flatMap(row=>facts(row,'zz')),
    protectedAreas:found.flatMap(row=>facts(row,'zt')),
    outsideZones:found.filter(row=>!row.zz.length).map(row=>row.cadnum),
