@@ -169,8 +169,13 @@ async function enrichWithPiMaster(c,fetchImpl,originalReviews=[]){
  const [originalId,originalSource]=agreedOriginalParcel(originalReviews)||[];
  const originalPrimary=originalId&&(!scoped.length||scoped.includes(originalId))?[originalId]:[];
  const initialIds=recorded.length?recorded:scoped.length===1?scoped:primary.length===1?primary:sketchPrimary;
- const ids=initialIds.length?initialIds:originalPrimary;
+ const resolvedIds=initialIds.length?initialIds:originalPrimary;
+ const ids=resolvedIds.length?resolvedIds:scoped;
  if(!ids.length)return;
+ const recordLookupIssue=(code,message)=>{
+  c.gisEvidenceIssues=[...new Set([...c.gisEvidenceIssues,code])];
+  c.gisReviewReason=[c.gisReviewReason,message].filter(Boolean).join(' ');
+ };
  const signal=AbortSignal.timeout(12000);
  const get=async name=>{
   const response=await fetchImpl(PI_INDEX+name,{signal});
@@ -179,7 +184,10 @@ async function enrichWithPiMaster(c,fetchImpl,originalReviews=[]){
  };
  try{
   const manifest=await (await get('manifest.json')).json();
-  if(manifest.schema!=='kt77-pi-master-browser-v1'||manifest.status!=='VERIFIED')return;
+  if(manifest.schema!=='kt77-pi-master-browser-v1'||manifest.status!=='VERIFIED'){
+   recordLookupIssue('PI_MASTER_INDEX_UNVERIFIED','Служебната справка не завърши: индексът не е удостоверен.');
+   return;
+  }
   const found=[];
   for(const prefix of new Set(ids.map(id=>id.slice(0,2)))){
    const part=arr(manifest.parts).find(x=>x.file==='pi-master-'+prefix+'.json.gz');
@@ -195,17 +203,23 @@ async function enrichWithPiMaster(c,fetchImpl,originalReviews=[]){
     if(matches.length===1&&Array.isArray(matches[0].zz)&&Array.isArray(matches[0].zt))found.push(matches[0]);
    }
   }
-  if(!found.length)return;
+  if(!found.length){
+   recordLookupIssue('PI_MASTER_NO_VERIFIED_RESULT','Служебната справка не върна проверим запис за подадените идентификатори.');
+   return;
+  }
   const sourceId='PI_MASTER_VERIFIED_BROWSER_INDEX';
   const facts=(row,key)=>row[key].map(entry=>({
    parcelId:row.cadnum,sourceId,name:entry.name,code:entry.code||entry.internal_id,
    areaM2:entry.area_m2,intersects:true
   }));
   const verified=found.map(row=>row.cadnum);
-  const scopeStatus=recorded.length?'expert_confirmed':scoped.length===1?'reviewed_scope':'primary_parcel_only';
-  const incomplete=verified.length!==ids.length||scopeStatus==='primary_parcel_only';
+  const scopeStatus=recorded.length?'expert_confirmed':scoped.length===1?'reviewed_scope':
+   resolvedIds.length?'primary_parcel_only':'candidate_roles_unconfirmed';
+  const incomplete=verified.length!==ids.length||['primary_parcel_only','candidate_roles_unconfirmed'].includes(scopeStatus);
   c.gisMode='spatial_review';
   c.gisReviewReason='Служебна справка за пресичане със ЗЗ и ЗТ по кадастрален идентификатор. Резултатът важи за проверените имоти и не установява близост или въздействие.';
+  if(scopeStatus==='candidate_roles_unconfirmed')
+   c.gisReviewReason+=' Проверените идентификатори са кандидати с неустановена роля. Справката не ги включва автоматично в площадката или трасетата.';
   if(!initialIds.length&&originalSource&&verified.includes(originalId))
    c.gisReviewReason+=' Площадката е разпозната при съвпадащ прочит на оригинала ('+originalSource.fileName+', стр. '+originalSource.pageNumber+').';
   c.gisEvidenceIssues=incomplete?['PI_MASTER_SCOPE_PARTIALLY_VERIFIED']:['PI_MASTER_INTERSECTION_CHECK_ONLY'];
@@ -218,7 +232,7 @@ async function enrichWithPiMaster(c,fetchImpl,originalReviews=[]){
    outsideProtectedTerritories:found.filter(row=>!row.zt.length).map(row=>row.cadnum)};
   c.piMaster={...c.piMaster,spatialValidation:!incomplete,sourceId,verifiedParcelIds:verified};
  }catch{
-  // Preserve the saved evidence and its uncertainty if the lookup is unavailable.
+  recordLookupIssue('PI_MASTER_LOOKUP_FAILED','Служебната справка в ПИ MASTER е технически неуспешна. Запазени са наличните пространствени данни.');
  }
 }
 
