@@ -5,8 +5,8 @@ const require=createRequire(process.env.KT130_BROWSER_PACKAGE+'/package.json');
 const {chromium}=require('playwright');
 const html=readFileSync('index.html','utf8');
 const legacy=readFileSync('wow-presentation.html','utf8');
-const login='https://kt133-tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev/auth/login';
-assert(html.includes(login),'Portal must open the established KT133 expert login');
+const login='https://tpu-plovdiv-kt134-test.emilgergov.workers.dev/auth/login';
+assert(html.includes(login),'Portal must open the published KT134 expert login');
 assert(html.includes('href="wow-presentation.html"'),'Portal must lead to the preserved WOW presentation');
 assert(legacy.includes('id="intro"'),'Eleven-scene presentation must be preserved');
 assert(legacy.includes('id="tree"'),'Interactive WOW tree must be preserved');
@@ -27,7 +27,7 @@ try {
   assert.equal(await cards.count(),2,'Portal must expose exactly two top-level destinations');
   const anchors=cards.locator('a.action');
   assert.equal(await anchors.count(),2,'Each destination needs one visible primary action');
-  assert.equal(await anchors.nth(0).getAttribute('href'),login);
+  assert.equal(await anchors.nth(0).getAttribute('href'),login+'?preview=cinematic');
   assert.equal(await anchors.nth(1).getAttribute('href'),'wow-presentation.html');
   for(let i=0;i<2;i++){
    assert(await anchors.nth(i).isVisible(),`Action ${i} is not visible`);
@@ -43,5 +43,5 @@ try {
   assert.deepEqual(errors,[],'Portal must not introduce script failures');
   await context.close();
  }
- console.log('PASS WOW Portal: two exclusive functional entries, established KT133 login, preserved WOW presentation and KT133 Block 06 backup, desktop/mobile layout');
+ console.log('PASS WOW Portal: two exclusive functional entries, published KT134 login, preserved WOW presentation and KT133 Block 06 backup, desktop/mobile layout');
 }finally{await browser.close()}
