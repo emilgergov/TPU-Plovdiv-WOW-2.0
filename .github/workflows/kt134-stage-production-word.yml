@@ -1,0 +1,85 @@
+name: Stage KT134 Word compatibility on live KT125
+on:
+  push:
+    branches: [work/kt134-verified-package-test]
+    paths: ['.github/workflows/kt134-stage-production-word.yml']
+permissions:
+  contents: read
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          import {writeFileSync} from 'node:fs';
+          const url='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/scripts/tpu-plovdiv-kt125-local-auth';
+          async function call(path='',options={}){
+            const r=await fetch(url+path,{...options,headers:{Authorization:'Bearer '+process.env.CF_TOKEN,...options.headers}});
+            if(!r.headers.get('content-type')?.includes('application/json')){assert.ok(r.ok,'Cloudflare '+r.status);return r.text();}
+            const payload=await r.json();
+            assert.ok(r.ok&&payload.success,'Cloudflare '+r.status+' '+JSON.stringify(payload.errors?.map(e=>[e.code,e.message])));
+            return payload.result;
+          }
+          function change(text,pattern,replacement){
+            const rule=typeof pattern==='string'?new RegExp(pattern.replace(/[.*+?^\$\{\}()|[\]\\]/g,'\\$&'),'g'):new RegExp(pattern.source,'g');
+            assert.equal([...text.matchAll(rule)].length,1,'Expected a unique production source anchor: '+pattern);
+            return text.replace(rule,replacement);
+          }
+          const [multipart,settings,deployments]=await Promise.all([call(),call('/settings'),call('/deployments')]);
+          const old=deployments.deployments[0].versions;
+          assert.equal(old.length,1);
+          assert.equal(old[0].percentage,100);
+          const boundary=multipart.split(/\r?\n/,1)[0];
+          const files=boundary.startsWith('--')?multipart.split(boundary).flatMap(part=>{
+            const split=/\r?\n\r?\n/.exec(part);
+            if(!split)return [];
+            const header=part.slice(0,split.index);
+            if(!/content-disposition:/i.test(header)||/name="metadata"/i.test(header))return [];
+            return [part.slice(split.index+split[0].length).replace(/\r?\n$/,'')];
+          }):[multipart];
+          assert.equal(files.length,1,'Expected one self-contained KT125 module');
+          const source=files[0];
+          const match=/async function saveArtifact\([\s\S]*?(?=\nasync function listArtifacts\()/.exec(source);
+          assert.ok(match);
+          let code=match[0];
+          code=change(code,/(\{\n)(\s*)if \(!Number\.isSafeInteger\(revision\)/,(_,a,b)=>a+b+'const autoVersion = documentVersion === "auto";\n'+b+'if (!Number.isSafeInteger(revision)');
+          code=change(code,'|| !Number.isSafeInteger(documentVersion) || documentVersion < 1 ||','|| (!autoVersion && (!Number.isSafeInteger(documentVersion) || documentVersion < 1)) ||');
+          code=change(code,'  await args.db.batch([','  const versionSql = autoVersion ? "(SELECT COALESCE(MAX(document_version),0)+1 FROM kt126_artifacts WHERE case_id=?)" : "?";\n  const versionArg = autoVersion ? args.caseId : documentVersion;\n  await args.db.batch([');
+          code=change(code,'SELECT ?,case_id,?,revision,?,?,?,?,?','SELECT ?,case_id,?,revision,$'+'{versionSql},?,?,?,?');
+          code=change(code,'args.who.userId, documentVersion, filename','args.who.userId, versionArg, filename');
+          code=change(code,"'document_version',?,'revision',revision)","'document_version',(SELECT document_version FROM kt126_artifacts WHERE artifact_id=?),'revision',revision)");
+          code=change(code,'event, artifactId, documentVersion, args.caseId','event, artifactId, artifactId, args.caseId');
+          code=change(code,/const row = await args\.db\.prepare\(["']SELECT artifact_id,filename,document_version,created_at_ms FROM kt126_artifacts WHERE case_id=\? AND document_version=\? AND sha256=\?["']\)\.bind\(args\.caseId, documentVersion, hash\)\.first\(\);/,[
+            'const columns = "artifact_id,filename,document_version,created_at_ms,case_revision";',
+            '  const row = autoVersion',
+            '    ? await args.db.prepare("SELECT " + columns + " FROM kt126_artifacts WHERE case_id=? AND artifact_id=?").bind(args.caseId, artifactId).first()',
+            '    : await args.db.prepare("SELECT " + columns + " FROM kt126_artifacts WHERE case_id=? AND document_version=? AND sha256=?").bind(args.caseId, documentVersion, hash).first();'
+          ].join('\n'));
+          let patched=source.slice(0,match.index)+code+source.slice(match.index+match[0].length);
+          patched=change(patched,/documentVersion:\s*Number\(request.headers.get\(["']X-Document-Version["']\)\)/,'documentVersion: request.headers.get("X-Document-Version") === "auto" ? "auto" : Number(request.headers.get("X-Document-Version"))');
+          const filename='kt125-word-compatible.mjs';
+          writeFileSync('/tmp/'+filename,patched);
+          execFileSync(process.execPath,['--check','/tmp/'+filename]);
+          const metadata={
+            main_module:filename,
+            compatibility_date:settings.compatibility_date,
+            compatibility_flags:settings.compatibility_flags||[],
+            bindings:settings.bindings.map(({name})=>({name,type:'inherit'}))
+          };
+          const form=new FormData();
+          form.set('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');
+          form.set(filename,new Blob([patched],{type:'application/javascript+module'}),filename);
+          const uploaded=await call('/versions',{method:'POST',body:form});
+          assert.ok(uploaded.id);
+          const verify=await call('/versions/'+uploaded.id);
+          const bindingKeys=x=>x.map(({name,type})=>name+':'+type).sort();
+          assert.deepEqual(bindingKeys(verify.resources.bindings),bindingKeys(settings.bindings));
+          const current=(await call('/deployments')).deployments[0].versions;
+          assert.deepEqual(current,old);
+          console.log(JSON.stringify({stagedVersion:uploaded.id,rollbackVersion:old[0].version_id,bindingsVerified:settings.bindings.length}));
+          JS
