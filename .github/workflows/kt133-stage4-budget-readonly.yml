@@ -1,0 +1,25 @@
+name: Trace KT133 Stage 4 guard
+on:
+  push:
+    branches: [kt134-stage5-institutional-voice]
+    paths: ['.github/workflows/kt133-stage4-budget-readonly.yml']
+permissions: {}
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Locate exact request guard and route
+        run: |
+          node --input-type=module <<'JS'
+          const api='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/scripts/';
+          for(const name of ['kt133-tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt125-local-auth','tpu-plovdiv-ai-author-v27']){
+           const response=await fetch(api+name,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
+           if(!response.ok)throw Error('Source unavailable '+response.status);
+           const source=(await response.text()).replace(/\u([0-9a-f]{4})/gi,(_,hex)=>String.fromCharCode(parseInt(hex,16)));
+           for(const needle of ['Пълният документален текст надхвърля','MAX_STAGE4_BYTES','90000','/stage4-proposal']){
+            for(const m of [...source.matchAll(new RegExp(needle,'g'))].slice(0,8))console.log('BUDGET',name,needle,source.slice(m.index-140,m.index+150).replace(/\s+/g,' '));
+           }
+          }
+          JS
