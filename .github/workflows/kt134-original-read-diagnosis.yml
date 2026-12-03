@@ -40,9 +40,9 @@ jobs:
           const page=source.indexOf('async function handleKt134OriginalPage');
           const handler=page>=0?source.slice(page,page+5000):'';
           console.log(JSON.stringify({sourceMetadata:form.flatMap(x=>x.results),originalRoute:source.includes('/kt134/original-page-review'),hasEgKey:egBindingNames.includes('OPENAI_API_KEY'),hasEgPairing:egBindingNames.includes('AI_AUTHOR_ACCESS_TOKEN'),originalTransport:handler.includes('input_file')?'responses-file':null}));
-          for(const script of ['tpu-plovdiv-kt134-test','tpu-plovdiv-kt134-eg-test']){
+          for(const script of ['kt133-tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt125-local-auth']){
             const query='query($account:String!,$script:String!,$since:String!,$until:String!){viewer{accounts(filter:{accountTag:$account}){workersInvocationsAdaptive(limit:100,filter:{scriptName:$script,datetime_geq:$since,datetime_leq:$until}){dimensions{datetime scriptName status} sum{requests errors subrequests} quantiles{cpuTimeP99}}}}}';
-            const response=await fetch('https://api.cloudflare.com/client/v4/graphql',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({query,variables:{account:'90df5489417e4b53179a852c446aeed1',script,since:'2026-12-03T23:40:50Z',until:'2026-12-03T23:41:50Z'}})});
+            const response=await fetch('https://api.cloudflare.com/client/v4/graphql',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({query,variables:{account:'90df5489417e4b53179a852c446aeed1',script,since:'2026-12-03T23:53:00Z',until:'2026-12-03T23:54:45Z'}})});
             const out=await response.json();
             console.log('Original analysis invocation metrics '+JSON.stringify({script,errors:out.errors,rows:out.data?.viewer?.accounts?.[0]?.workersInvocationsAdaptive}));
           }
