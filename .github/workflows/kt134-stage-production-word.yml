@@ -32,8 +32,10 @@ jobs:
           }
           const [multipart,settings,deployments]=await Promise.all([call(),call('/settings'),call('/deployments')]);
           const old=deployments.deployments[0].versions;
-          assert.equal(old.length,1);
-          assert.equal(old[0].percentage,100);
+          const live=old.filter(v=>v.percentage>0);
+          console.log('Current production traffic percentages: '+old.map(v=>v.percentage).join(', '));
+          assert.equal(live.length,1,'Production uses multiple live KT125 versions');
+          assert.equal(live[0].percentage,100);
           const boundary=multipart.split(/\r?\n/,1)[0];
           const files=boundary.startsWith('--')?multipart.split(boundary).flatMap(part=>{
             const split=/\r?\n\r?\n/.exec(part);
@@ -81,5 +83,5 @@ jobs:
           assert.deepEqual(bindingKeys(verify.resources.bindings),bindingKeys(settings.bindings));
           const current=(await call('/deployments')).deployments[0].versions;
           assert.deepEqual(current,old);
-          console.log(JSON.stringify({stagedVersion:uploaded.id,rollbackVersion:old[0].version_id,bindingsVerified:settings.bindings.length}));
+          console.log(JSON.stringify({stagedVersion:uploaded.id,rollbackVersion:live[0].version_id,bindingsVerified:settings.bindings.length}));
           JS
