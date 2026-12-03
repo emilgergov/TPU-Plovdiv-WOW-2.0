@@ -31,6 +31,7 @@ const json=(body,status=200)=>new Response(JSON.stringify(body),{
 });
 const classicOrigin='https://kt133-tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev';
 const classicModulePath=/^\/module(?:\/|$)/;
+const classicVisualPath=/^\/__kt133_approved_visuals\.(?:css|js)$/;
 const classicRegistryPath=/^\/kt126\/registry(?:\/|$)/;
 function classicLocalTarget(value,base,previewQuery){
  const target=new URL(value,base);
@@ -41,7 +42,7 @@ function classicLocalTarget(value,base,previewQuery){
  if(pathname==='/member')return '/kt134/profile'+previewQuery;
  if(pathname==='/'||pathname==='/module'||pathname==='/module/')
   return '/kt134/dashboard'+previewQuery;
- if(classicModulePath.test(pathname)||classicRegistryPath.test(pathname))
+ if(classicModulePath.test(pathname)||classicVisualPath.test(pathname)||classicRegistryPath.test(pathname))
   return pathname+search+hash;
  return null;
 }
@@ -126,7 +127,7 @@ export default {
    if(!nativeFetch)return json({error:'KT125_NATIVE_NOT_CONFIGURED'},503);
    return createKt134NativeAuthProxy({nativeFetch})(request);
   }
-  if(classicModulePath.test(path)||classicRegistryPath.test(path)){
+  if(classicModulePath.test(path)||classicVisualPath.test(path)||classicRegistryPath.test(path)){
    return serveClassic(request,url,env,previewQuery);
   }
   // New dossier uses the SAME native KT126 sequence and original-file store
