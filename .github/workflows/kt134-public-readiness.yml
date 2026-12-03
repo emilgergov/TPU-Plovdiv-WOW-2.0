@@ -1,0 +1,42 @@
+name: Verify KT134 production integration
+on:
+  push:
+    branches: [work/kt134-verified-package-test]
+    paths: ['.github/workflows/kt134-public-readiness.yml']
+permissions:
+  contents: read
+jobs:
+  readiness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/scripts/';
+          async function call(worker,path='') {
+            const response=await fetch(base+worker+path,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
+            assert.ok(response.ok,'Cloudflare '+response.status+' for '+worker+path);
+            if(!response.headers.get('content-type')?.includes('application/json'))return response.text();
+            const payload=await response.json();
+            assert.ok(payload.success);
+            return payload.result;
+          }
+          const publicWorker='kt133-tpu-plovdiv-kt125-local-auth';
+          const publicSettings=await call(publicWorker,'/settings');
+          const auth=publicSettings.bindings.filter(x=>x.type==='service');
+          assert.equal(auth.length,1,'Expected a single stable authorization service behind KT133');
+          const primary=auth[0].service;
+          const [settings,source]=await Promise.all([call(primary,'/settings'),call(primary)]);
+          const report={
+            publicWorker,primary,
+            artifactAutoVersion:/documentVersion\s*===\s*['"]auto['"]/.test(source),
+            artifactRevisionReceipt:/SELECT\s+artifact_id,\s*filename,\s*document_version,\s*(?:created_at_ms,\s*)?case_revision/i.test(source),
+            namedAuthorizationRpc:/getCaseContext\s*\(/.test(source)&&/LocalAuthService/.test(source),
+            bindingNames:settings.bindings.map(({name,type})=>({name,type})),
+            artifactHandler:/async function saveArtifact\(/.test(source)
+          };
+          console.log(JSON.stringify(report));
+          JS
