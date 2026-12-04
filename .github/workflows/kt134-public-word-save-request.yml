@@ -1,4 +1,4 @@
-name: Publish Word saving in a fresh request
+name: Connect cinematic dashboard to verified Word saving
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -58,21 +58,6 @@ jobs:
            assert.equal(source.split(anchor).length,2,'Unexpected release source for '+anchor.slice(0,85));
            return source.replace(anchor,()=>replacement);
           }
-          function saveDraftWord(source){
-            const route='    if (path === "/kt134/automatic/draft" || path === "/kt134/automatic/draft-events") {';
-            let patched=replaceOnce(source,route,'    if (path === "/kt134/automatic/save-word") return kt134SaveFinishedWord(request, env, nativeFetch);\n'+route);
-            const save=patched.match(/        const storedArtifact=await store\([^\n]+\);/)?.[0];
-            assert.ok(save);
-            const prepared=[
-              '        const encodedWord=encodeKt134Docx(output.docx);',
-              '        const wordSaveReceipt=streaming?await kt134WordSaveReceipt(egAccessToken,request,output.caseId,Number(output.revision),encodedWord):null;',
-              save.replace('await store','streaming?null:await store')
-            ].join('\n');
-            patched=replaceOnce(patched,save,prepared);
-            patched=replaceOnce(patched,'docxBase64: encodeKt134Docx(output.docx),','docxBase64: encodedWord,\n          wordSaveReceipt,');
-            const anchor='// kt134-native-automatic-route.mjs';
-            return replaceOnce(patched,anchor,"async function kt134WordSaveProof(secret, request, caseId, revision, docxBase64, expires) {\n  const cookie = (request.headers.get(\"cookie\") || \"\").split(\";\").map(value => value.trim()).find(value => value.startsWith(\"__Host-wow-local=\"));\n  if (!cookie) kt134DocxProblem(\"KT125_SESSION_REQUIRED\");\n  const utf8 = new TextEncoder();\n  const key = await crypto.subtle.importKey(\"raw\", utf8.encode(secret), {name:\"HMAC\",hash:\"SHA-256\"}, false, [\"sign\",\"verify\"]);\n  const payload = utf8.encode(JSON.stringify([\"kt134-word-save-v1\",cookie,caseId,revision,docxBase64,expires]));\n  return {key,payload};\n}\nasync function kt134WordSaveReceipt(secret, request, caseId, revision, docxBase64) {\n  const expires = Date.now()+300000;\n  const {key,payload} = await kt134WordSaveProof(secret,request,caseId,revision,docxBase64,expires);\n  const mac = await crypto.subtle.sign(\"HMAC\",key,payload);\n  return {expires,mac:btoa(String.fromCharCode(...new Uint8Array(mac)))};\n}\nasync function kt134SaveFinishedWord(request, env, nativeFetch) {\n  if (request.method!==\"POST\" || request.headers.get(\"origin\")!==new URL(request.url).origin)\n    return json2({error:\"KT134_REQUEST_ORIGIN_DENIED\"},403);\n  try {\n    if (!env.KT134_EG_ACCESS_TOKEN) kt134DocxProblem(\"KT134_WORD_SAVE_NOT_CONFIGURED\");\n    const text = await request.text();\n    if (text.length>1210000) kt134DocxProblem(\"KT134_DOCX_INVALID\");\n    const {caseId,revision,docxBase64,receipt} = JSON.parse(text);\n    if (!kt134DocxUuid.test(caseId)||!Number.isSafeInteger(revision)||revision<0||\n       typeof docxBase64!==\"string\"||docxBase64.length>1200000||\n       !Number.isSafeInteger(receipt?.expires)||receipt.expires<Date.now()||\n       typeof receipt.mac!==\"string\"||!/^[A-Za-z0-9+/]{43}=$/.test(receipt.mac))\n      kt134DocxProblem(\"KT134_WORD_SAVE_RECEIPT_INVALID\");\n    const {key,payload}=await kt134WordSaveProof(env.KT134_EG_ACCESS_TOKEN,request,caseId,revision,docxBase64,receipt.expires);\n    if (!await crypto.subtle.verify(\"HMAC\",key,Uint8Array.from(atob(receipt.mac),char=>char.charCodeAt(0)),payload))\n      kt134DocxProblem(\"KT134_WORD_SAVE_RECEIPT_INVALID\");\n    const bytes=Uint8Array.from(atob(docxBase64),char=>char.charCodeAt(0));\n    const {store}=createKt134WordRegistryBridge({nativeFetch,kt125Origin:\"https://tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev\"});\n    const artifact=await store({request,caseId,caseRevision:revision,filename:\"KT134_\"+caseId+\"_PROEKT.docx\",docxBytes:bytes});\n    return json2({artifact});\n  } catch(error) {\n    return json2({error:/^[A-Z0-9_]{4,85}$/.test(error?.code||\"\")?error.code:\"KT134_WORD_SAVE_UNAVAILABLE\"},422);\n  }\n}"+'\n'+anchor);
-          }
           function saveWordInBrowser(html) {
             return replaceOnce(html,'  word=data.docxBase64;',[
              '  if(data.wordSaveReceipt){',
@@ -106,7 +91,7 @@ jobs:
            const payload={main_module:version.main_module,bindings,
             compatibility_date:version.compatibility_date,compatibility_flags:version.compatibility_flags||[],
             modules:version.modules.map(({name,content_type,content_base64})=>({name,content_type,
-             content_base64:name===version.main_module?Buffer.from(source).toString('base64'):name.endsWith('KT134_PROTECTED_INTEGRATION_UI.html')?Buffer.from(saveWordInBrowser(Buffer.from(content_base64,'base64').toString('utf8'))).toString('base64'):content_base64
+             content_base64:name===version.main_module?Buffer.from(source).toString('base64'):name.endsWith('KT134_CINEMATIC_AUTOMATIC_PREVIEW.html')?Buffer.from(saveWordInBrowser(Buffer.from(content_base64,'base64').toString('utf8'))).toString('base64'):content_base64
             }))};
            if(version.limits)payload.limits=version.limits;
            const next=await api(worker,'/versions',payload,true);
@@ -138,13 +123,20 @@ jobs:
            await new Promise(resolve=>setTimeout(resolve,10000));
           }
           assert.ok(passed,'Timed out waiting for isolated Word acceptance');
-          const item=await prepare(auto,saveDraftWord);
-          assert.equal(item.before,'88dbf362-e9b9-4f27-9538-8c2bd9973df7');
+          const item=await prepare(auto,source=>source);
+          assert.ok(item.version.modules.some(m=>m.name.endsWith('KT134_CINEMATIC_AUTOMATIC_PREVIEW.html')));
+          item.changed=true;
+          assert.equal(item.before,'a4558bbc-9ccb-4344-8d21-5db96569567f');
           const next=await upload(item);
           assert.equal(await active(item.worker),item.before);
           try{
            await activate(item.worker,next,item.prior.filter(v=>v.percentage===0));
            await checkLogin(item.worker);
+           for(const suffix of ['', '?preview=cinematic']){
+            const screen=await fetch('https://'+item.worker+'.emilgergov.workers.dev/kt134/final-test'+suffix);
+            assert.equal(screen.status,200);
+            assert.match(await screen.text(),/fetch\("\/kt134\/automatic\/save-word"/);
+           }
            console.log('WORD_SAVE_LIVE '+next);
           }catch(error){
            if(await active(item.worker)===next)await activate(item.worker,item.before,item.prior.filter(v=>v.percentage===0));
