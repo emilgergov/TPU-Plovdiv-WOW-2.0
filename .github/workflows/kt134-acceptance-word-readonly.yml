@@ -21,11 +21,16 @@ jobs:
            if(!r.ok||!data.success)throw Error('Cloudflare HTTP '+r.status+' '+(data.errors||[]).map(e=>e.code).join(','));
            return data.result;
           }
-          const worker='/workers/scripts/tpu-plovdiv-kt125-local-auth';
+          const live='/workers/scripts/tpu-plovdiv-kt134-test';
+          const version=(await api(live+'/deployments')).deployments[0].versions.find(v=>v.percentage===100).version_id;
+          const bundle=await api('/workers/workers/tpu-plovdiv-kt134-test/versions/'+version+'?include=modules');
+          const source=Buffer.from(bundle.modules.find(m=>m.name===bundle.main_module).content_base64,'base64').toString();
+          for(const [name,marker] of Object.entries({registryStore:'wordRegistryStore',wordPersist:'WORD_PERSIST',draftWord:'docxBase64',returnedArtifact:'artifact: storedArtifact'}))console.log('WORD_MARKER',name,source.split(marker).length-1);
+          const worker='/workers/scripts/tpu-plovdiv-kt125-kt134-test';
           const deployment=(await api(worker+'/deployments')).deployments[0].versions.find(v=>v.percentage===100);
-          const version=await api(worker+'/versions/'+deployment.version_id);
-          const db=version.resources.bindings.find(b=>b.name==='KT125_DB');
-          if(!db?.id)throw Error('Public registry ID unavailable');
-          const result=await api('/d1/database/'+db.id+'/query',{sql:'SELECT a.created_at_ms,a.document_version,length(a.bytes) AS byte_count,hex(substr(a.bytes,1,4)) AS file_signature FROM kt126_artifacts a JOIN kt126_registry r ON r.case_id=a.case_id WHERE r.internal_number=? ORDER BY a.created_at_ms DESC LIMIT 10',params:['EG-2026-000022']});
+          const nativeVersion=await api(worker+'/versions/'+deployment.version_id);
+          const db=nativeVersion.resources.bindings.find(b=>b.name==='KT125_DB');
+          if(db?.id!=='5bf3ea04-44a4-44f9-bf53-1ca5b9708514')throw Error('Isolated database mismatch');
+          const result=await api('/d1/database/'+db.id+'/query',{sql:"SELECT count(*) AS stored_words FROM kt126_artifacts WHERE created_at_ms >= ? AND created_at_ms < ?",params:[Date.parse('2026-12-04T09:22:00Z'),Date.parse('2026-12-04T09:28:00Z')]});
           console.log('WORD_RESULT '+JSON.stringify(result[0].results));
           JS
