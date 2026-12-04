@@ -41,3 +41,24 @@ export async function getSourcePart(args,part){
  const file=await sourceInfo(args);if(!file?.complete||!Number.isSafeInteger(part)||part<0||part>=file.parts)return null;
  return args.db.prepare('SELECT bytes FROM kt126_chunks WHERE case_id=? AND source_id=? AND part=?').bind(args.caseId,source(args),part).first();
 }
+
+export async function getSourcePartRange(args,first,count){
+ if(!Number.isSafeInteger(first)||first<0||!Number.isSafeInteger(count)||count<1||count>16)return {status:400};
+ const file=await sourceInfo(args);
+ if(!file?.complete)return {status:403};
+ if(first+count>file.parts)return {status:416};
+ const {results}=await args.db.prepare('SELECT part,bytes FROM kt126_chunks WHERE case_id=? AND source_id=? AND part>=? AND part<? ORDER BY part').bind(args.caseId,source(args),first,first+count).all();
+ if(!Array.isArray(results)||results.length!==count)return {status:409};
+ const bytes=new Uint8Array(Math.min(file.size,(first+count)*CHUNK)-first*CHUNK);
+ let offset=0;
+ for(const [index,row] of results.entries()){
+   const part=first+index;
+   if(row.part!==part||row.bytes==null)return {status:409};
+   const chunk=row.bytes instanceof Uint8Array?row.bytes:new Uint8Array(row.bytes);
+   const length=part===file.parts-1?file.size-part*CHUNK:CHUNK;
+   if(chunk.byteLength!==length)return {status:409};
+   bytes.set(chunk,offset);
+   offset+=length;
+ }
+ return {status:200,bytes};
+}
