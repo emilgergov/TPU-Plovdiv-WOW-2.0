@@ -1,4 +1,4 @@
-name: Publish cinematic lighting across the KT134 module views
+name: Publish the approved cinematic lighting refinements
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -82,7 +82,7 @@ jobs:
            assert.match(await response.text(),/<form\b/i);
           }
           const before=await active(auto);
-          assert.equal(before,'00d02078-4022-4dc4-b1ce-9f8791986dfa');
+          assert.equal(before,'eb5d4372-c028-4dc2-83a0-f47792875cf8');
           const prior=await deployment(auto);
           const version=await api(auto,'/versions/'+before+'?include=modules',undefined,true);
           const asset=version.modules.find(m=>m.name===version.main_module);
@@ -93,16 +93,14 @@ jobs:
           const original=decode(asset);
           const image=original.match(/var panorama = "(data:image\/webp;base64,[A-Za-z0-9+/=]+)";/)?.[1];
           assert.ok(image,'Existing panorama unavailable');
-          const loginCSS="/* WOW cinematic lighting · login */\nbody.auth-page.auth-page{background:radial-gradient(ellipse at 77% 42%,#041810be 0%,#071f18ae 23%,transparent 56%),linear-gradient(180deg,#071c1730,#061c188a 57%,#051b16e6),url('__PANORAMA__') center 53%/cover fixed!important}\nbody.auth-page.auth-page>header{border-color:#e1b665!important;box-shadow:0 -6px 21px #eab75b24!important}\nbody.auth-page.auth-page>header h1{color:#ffe0a0!important;text-shadow:0 0 14px #e9b65c36}\nbody.auth-page.auth-page>main .auth{border-color:#e1b665!important;box-shadow:0 9px 24px #d9a64a25!important}\nbody.auth-page.auth-page .auth form button[type=submit]{box-shadow:0 0 16px #edba5355}\n@media(max-width:640px){body.auth-page.auth-page{background-attachment:scroll!important}}\n";
-          const profileCSS="/* WOW cinematic lighting · profile */\nbody.auth-page.auth-profile.auth-profile{background:radial-gradient(ellipse at 21% 34%,#061911f0 1%,#071b14df 23%,#071f186d 49%,transparent 70%),linear-gradient(0deg,#071c16ef 0%,#10291b52 55%,#071c1718),url('__PANORAMA__') center 49%/cover fixed!important}\nbody.auth-profile .wow-profile-story h1{text-shadow:0 2px #906a36,0 0 19px #e4a9484d,0 5px 18px #0009}\nbody.auth-profile .wow-profile-features section{border-color:#c49d59;background:linear-gradient(180deg,#0b261c12,#081f17b3 52%,#071f16 89%),var(--feature-art) center 48%/cover;box-shadow:0 9px 25px #0007,inset 0 0 0 1px #e5b75e23}\n@media(max-width:640px){body.auth-page.auth-profile.auth-profile{background-attachment:scroll!important}}\n";
-          const dashboardCSS="/* WOW cinematic lighting · dashboard and expanded catalogue */\nbody:has(.main):not(:has(#auto[open])){background:radial-gradient(ellipse at 46% 36%,#052016da 0%,#09271db9 32%,#071d1748 69%,transparent 85%),linear-gradient(180deg,#071c1716,#081f18b0 74%,#071e17e9 100%),url('__PANORAMA__') center 53%/cover fixed!important}\n.main:not(:has(#auto[open])){border-color:#d0aa61;box-shadow:0 0 24px #c79a472e,0 20px 55px #031711a3,inset 0 0 0 3px #d5ab5420}\n.main:not(:has(#auto[open]))>.intro{border-color:#be9a56;background:linear-gradient(108deg,#123529,#224b34 70%,#1d3f30);box-shadow:inset 0 0 0 2px #ddbb7317}\n.main:not(:has(#auto[open]))>.grid{border-color:#a68951}\n.main:not(:has(#auto[open]))>.grid>.stage::before{background:linear-gradient(180deg,#041d17b3 0%,#041d17a6 40%,#041d1710 68%,#041d17bb 100%),var(--stage-art) center 51%/cover no-repeat}\n.main:not(:has(#auto[open]))>.grid>.stage:first-child{box-shadow:0 0 16px #f1bf5654,0 10px 24px #071a13}\n#all-panels[open]>.inside{background:linear-gradient(165deg,#0b2b21,#071d17 65%)}\n#all-panels[open] .catalog-group{border-color:#b19556;box-shadow:inset 0 0 0 1px #cda45c26}\n#all-panels[open] .catalog-group .panel{border-color:#bb9857;background:linear-gradient(100deg,#071d17fc 6%,#0a281cec 49%,#0a281c70 76%,#09241a4a),var(--catalog-art) right 58%/cover;box-shadow:inset 0 0 0 1px #d6ab5d1a}\n#all-panels[open] .catalog-group .panel.special{border-color:#f5cf83;box-shadow:0 0 14px #e6bb604d;background:linear-gradient(90deg,#082b21fc,#092c2249),var(--catalog-art) right 58%/cover}\n@media(max-width:640px){body:has(.main):not(:has(#auto[open])){background-attachment:scroll!important}}\n";
-          const automaticCSS="/* WOW cinematic lighting · automatic process */\nhtml.kt134-embedded .kt134-unified>.auto{border-color:#b29358;background:linear-gradient(90deg,#0b261edb 0%,#0b261eaa 30%,#0b261e55 70%,#0b261eab),linear-gradient(0deg,#0b241c 0%,#0b241c38 88%),var(--kt134-art3) center 52%/cover}\nhtml.kt134-embedded .kt134-unified .auto-label strong{text-shadow:0 0 14px #ce97574d}\nhtml.kt134-embedded .kt134-unified .route .node{border-color:#b69658;background:linear-gradient(180deg,#0b20171e 0%,#0b21184a 35%,#092219 96%),var(--art) center/cover}\nhtml.kt134-embedded .kt134-unified .route .node.done{border-color:#83b77a}\nhtml.kt134-embedded .kt134-unified .route .node.active{border-color:#ffdc84;background:linear-gradient(180deg,#0b20170a 0%,#0b211849 36%,#092219 96%),var(--art) center/cover;box-shadow:0 0 20px #f6bf5869,inset 0 0 0 1px #e6b95d}\nhtml.kt134-embedded .kt134-unified>.auto+.kt134-progress-panel{border-color:#b29358}\n";
-          const addDashboard='<style>'+dashboardCSS.replace('__PANORAMA__',image)+'</style>';
-          const addAuto='<style>'+automaticCSS+'</style>';
-          function inject(input,anchor,previous,after){
-           assert.equal(input.split(anchor).length,2,'Unexpected style anchor '+anchor);
-           const output=input.replace(anchor,()=>previous+anchor+after);
-           assert.equal(output.replace(previous+anchor+after,()=>anchor),input);
+          const loginCSS="/* WOW approved lighting refinement · login */\nbody.auth-page.auth-page.auth-page{background:radial-gradient(ellipse at 79% 45%,#051811df 0%,#08241ab8 24%,transparent 55%),radial-gradient(ellipse at 92% 9%,#f0b76539,transparent 34%),linear-gradient(180deg,#071d1715,#061b147d 66%,#051811eb),url('__PANORAMA__') center 53%/cover fixed!important}\nbody.auth-page.auth-page>header{border-color:#dcb365!important}\nbody.auth-page.auth-page>main .auth{border-color:#dcb365!important}\nbody.auth-page.auth-page .auth form button[type=submit]{box-shadow:0 0 17px #e7af4c66,inset 0 1px #fff4bc}\n@media(max-width:640px){body.auth-page.auth-page.auth-page{background-attachment:scroll!important}}\n";
+          const profileCSS="/* WOW approved lighting refinement · profile */\nbody.auth-page.auth-profile.auth-profile.auth-profile{background:radial-gradient(ellipse at 25% 35%,#051811f5 0%,#061a12de 25%,#071f1870 48%,transparent 71%),radial-gradient(ellipse at 91% 9%,#f0b76539,transparent 32%),linear-gradient(0deg,#071c16ed 4%,#071c1648 69%,#071c1715),url('__PANORAMA__') center 49%/cover fixed!important}\nbody.auth-profile .wow-profile-story h1{text-shadow:0 2px #af7935,0 0 24px #dca24755,0 7px 23px #000b}\nbody.auth-profile .wow-profile-features section{border-color:#bb985b;background:linear-gradient(180deg,transparent 0%,#071f1740 26%,#071f17c2 45%,#071f17 92%),var(--feature-art) center 48%/cover}\nbody.auth-profile a[href^=\"/kt134/dashboard\"]{box-shadow:0 0 17px #e7af4c66,inset 0 1px #fff4bc}\n@media(max-width:640px){body.auth-page.auth-profile.auth-profile.auth-profile{background-attachment:scroll!important}}\n";
+          const addDashboard='<style>'+"/* WOW approved lighting refinement · dashboard and catalogue */\nbody:has(.main):not(:has(#auto[open])){background:radial-gradient(ellipse at 50% 35%,#061810ee 0%,#09271db9 32%,#071d1755 63%,transparent 85%),radial-gradient(ellipse at 92% 10%,#f0b76539,transparent 34%),linear-gradient(180deg,#071d1717,#061b147d 66%,#051811ee),url('__PANORAMA__') center 53%/cover fixed!important}\n.main:not(:has(#auto[open])){border-color:#ae8e54;box-shadow:0 20px 55px #031711a3,inset 0 0 0 2px #d5ab5420}\n.main:not(:has(#auto[open]))>.intro{border-color:#9c824e;box-shadow:inset 0 0 0 1px #ddbb7317}\n.main:not(:has(#auto[open]))>.grid{border-color:#8f7447}\n.main:not(:has(#auto[open]))>.grid>.stage{border-color:#c5a15e}\n.main:not(:has(#auto[open]))>.grid>.stage:first-child{border-color:#f0ca7a}\n.main:not(:has(#auto[open]))>.grid>.stage::before{background:linear-gradient(180deg,#041d17b2 0%,#041d17a4 36%,#041d1710 66%,#041d17a9 100%),var(--stage-art) center 51%/cover no-repeat}\n#all-panels[open] .catalog-group{border-color:#927b4d;box-shadow:inset 0 0 0 1px #cda45c1f}\n#all-panels[open] .catalog-group .panel{border-color:#b99655;background:linear-gradient(102deg,#071d17fc 5%,#0a281ce8 45%,#0a281c70 75%,#09241a30),var(--catalog-art) right 58%/cover}\n#all-panels[open] .catalog-group .panel.special{border-color:#f4ce81;box-shadow:0 0 14px #e6bb604d;background:linear-gradient(90deg,#082b21fc,#092c2242),var(--catalog-art) right 58%/cover}\n@media(max-width:640px){body:has(.main):not(:has(#auto[open])){background-attachment:scroll!important}}\n".replace('__PANORAMA__',image)+'</style>';
+          const addAuto='<style>'+"/* WOW approved lighting refinement · automatic progress */\nhtml.kt134-embedded .kt134-unified>.auto{border-color:#a98c53;background:radial-gradient(ellipse at 76% 18%,#e0ad5820,transparent 48%),linear-gradient(90deg,#0b261ee8 0%,#0b261eb4 25%,#0b261e49 73%,#0b261e90),linear-gradient(0deg,#0b241c 0%,#0b241c2f 87%),var(--kt134-art3) center 52%/cover}\nhtml.kt134-embedded .kt134-unified .route{--current-point:0%;--completed-point:0%}\nhtml.kt134-embedded .kt134-unified .route:has(.node:nth-child(2).active){--current-point:13%}\nhtml.kt134-embedded .kt134-unified .route:has(.node:nth-child(3).active){--current-point:31%;--completed-point:13%}\nhtml.kt134-embedded .kt134-unified .route:has(.node:nth-child(4).active){--current-point:50%;--completed-point:31%}\nhtml.kt134-embedded .kt134-unified .route:has(.node:nth-child(5).active){--current-point:69%;--completed-point:50%}\nhtml.kt134-embedded .kt134-unified .route:has(.node:nth-child(6).active){--current-point:87%;--completed-point:69%}\nhtml.kt134-embedded .kt134-unified .route:has(.node:nth-child(6).done){--current-point:100%;--completed-point:100%}\nhtml.kt134-embedded .kt134-unified .route::before{height:2px;background:linear-gradient(90deg,#82c77b 0 var(--completed-point),#f3d288 var(--completed-point) var(--current-point),#806c44 var(--current-point));box-shadow:0 0 8px #f4c96855}\nhtml.kt134-embedded .kt134-unified .route .node.done{border-color:#86bd79}\nhtml.kt134-embedded .kt134-unified .route .node.active{border-color:#ffdc84;box-shadow:0 0 20px #f6bf5869,inset 0 0 0 1px #e6b95d}\n@media(max-width:570px){html.kt134-embedded .kt134-unified .route::before{display:none}}\n"+'</style>';
+          function inject(input,anchor,before,after){
+           assert.equal(input.split(anchor).length,2,anchor);
+           const output=input.replace(anchor,()=>before+anchor+after);
+           assert.equal(output.replace(before+anchor+after,()=>anchor),input);
            return output;
           }
           const source=inject(inject(original,'/* Approved cinematic sign-in presentation */','',JSON.stringify(loginCSS).slice(1,-1)),
@@ -110,7 +108,7 @@ jobs:
           const dashboardSource=inject(decode(dashboard),'</head>',addDashboard,'');
           const autoSource=inject(decode(autoScreen),'</head>',addAuto,'');
           const expectedModule=(name,old)=> name===asset.name?Buffer.from(source).toString('base64'):name===dashboard.name?Buffer.from(dashboardSource).toString('base64'):name===autoScreen.name?Buffer.from(autoSource).toString('base64'):old;
-          const file='/tmp/kt134-cinematic-light.mjs';
+          const file='/tmp/kt134-approved-light.mjs';
           writeFileSync(file,source);
           execFileSync(process.execPath,['--check',file],{stdio:['ignore','ignore','pipe']});
           const item={worker:auto,before,prior,version,source,asset,changed:true};
@@ -152,10 +150,10 @@ jobs:
            let currentLogin;
            for(let attempt=0;attempt<15;attempt++){
             currentLogin=await read(loginPath+'&verify='+next+'-'+attempt);
-            if(currentLogin.status===200&&currentLogin.body.includes('WOW cinematic lighting · login'))break;
+            if(currentLogin.status===200&&currentLogin.body.includes('WOW approved lighting refinement · login'))break;
             await new Promise(resolve=>setTimeout(resolve,2000));
            }
-           assert.ok(currentLogin.body.includes('WOW cinematic lighting · login'));
+           assert.ok(currentLogin.body.includes('WOW approved lighting refinement · login'));
            assert.deepEqual(formContract(currentLogin.body),formContract(oldLogin.body));
            const [newAuto,newProfile,newClassic]=await Promise.all([automatic,...guarded].map(read));
            assert.equal(newAuto.status,200);
@@ -179,7 +177,7 @@ jobs:
             assert.ok(received,module.name);
             assert.equal(received.content_base64,expectedModule(module.name,module.content_base64),module.name);
            }
-           console.log('KT134_CINEMATIC_LIGHT_LIVE '+next);
+           console.log('KT134_APPROVED_LIGHT_LIVE '+next);
           }catch(error){
            if(await active(auto)===next)await activate(auto,before,prior.filter(v=>v.percentage===0&&v.version_id!==before));
            throw error;
