@@ -116,9 +116,14 @@ jobs:
           assert.equal(await active(auto),before);
           try{
            await activate(auto,next,prior.filter(v=>v.percentage===0));
-           const [visual,plain,login,classic]=await Promise.all([cinematic,standard,'/auth/login?preview=cinematic','/__kt133_institutional_word.mjs'].map(read));
-           assert.equal(visual.status,200);
-           assert.equal(visual.body,source);
+           let visual;
+           for(let attempt=0;attempt<15;attempt++){
+            visual=await read(cinematic+'&verify='+next+'-'+attempt);
+            if(visual.status===200&&visual.body===source)break;
+            await new Promise(resolve=>setTimeout(resolve,2000));
+           }
+           assert.ok(visual.status===200&&visual.body===source,'Public file chooser stylesheet did not converge');
+           const [plain,login,classic]=await Promise.all([standard,'/auth/login?preview=cinematic','/__kt133_institutional_word.mjs'].map(read));
            assert.deepEqual(plain,oldStandard);
            assert.equal(login.status,oldLogin.status);
            assert.match(login.body,/<form\b/i);
