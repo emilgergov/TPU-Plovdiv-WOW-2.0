@@ -37,3 +37,7 @@
 Входът и защитеният профил са оформени във версия `63c223fe-3b1a-4a36-808b-5ad5a95d51c1` на съществуващия Worker. Предходна версия за връщане: `3a5d51a1-7ff1-4e47-81cc-6fedf8286337`. Потвърдени са формулярът за вход, пренасочването при липса на сесия и идентичният автоматичен екран. Профилът добавя кинематографично представяне и изписване на въвеждащия текст чрез CSS. [Проверка](https://github.com/emilgergov/TPU-Plovdiv-WOW-2.0/actions/runs/47343110365)
 
 Началната страница използва отделни изображения за двата съществуващи входа. Промяната е в [Git commit b1969be](https://github.com/emilgergov/TPU-Plovdiv-WOW-2.0/commit/b1969be628ccdaf10b237e45b312f12a4a15ae7d). [GitHub Pages](https://github.com/emilgergov/TPU-Plovdiv-WOW-2.0/actions/runs/47343193851)
+
+## Контраст и специализирани панели
+
+Версия `00d02078-4022-4dc4-b1ce-9f8791986dfa` добавя по-тъмни фонови слоеве и златисти рамки на разгънатия каталог. Локално са проверени 20-те връзки, отличеният ГИС панел №15 и тесният изглед. Предходна версия с панорамата на таблото и общото каре за вход: `16d4b1ff-b064-468e-b913-37bd50870c70`. [Проверка на Worker-а](https://github.com/emilgergov/TPU-Plovdiv-WOW-2.0/actions/runs/47345786195). Началният портал е обновен в [Git commit d845997](https://github.com/emilgergov/TPU-Plovdiv-WOW-2.0/commit/d845997d8391401d31f13fa23cc7d226bf3d4e0b). [GitHub Pages](https://github.com/emilgergov/TPU-Plovdiv-WOW-2.0/actions/runs/47345485427).
