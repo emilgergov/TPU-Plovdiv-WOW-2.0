@@ -1,0 +1,44 @@
+name: Verify the deployed archive handler references
+on:
+  push:
+    branches: [work/kt134-explicit-stage5-action]
+    paths: ['.github/workflows/kt134-archive-live-module-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const root='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/';
+          async function get(path){
+           const r=await fetch(root+path,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
+           assert.equal(r.status,200,path);
+           return (await r.json()).result;
+          }
+          async function worker(name){
+           const d=await get('scripts/'+name+'/deployments');
+           const v=d.deployments[0].versions.find(v=>v.percentage===100).version_id;
+           const version=await get('workers/'+name+'/versions/'+v+'?include=modules');
+           return Buffer.from(version.modules.find(m=>m.name===version.main_module).content_base64,'base64').toString();
+          }
+          const [native,automatic]=await Promise.all(['tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt134-test'].map(worker));
+          const helper=native.match(/^async function getSourcePartRange\([\s\S]*?^\}/m)?.[0];
+          assert.ok(helper,'Range helper missing');
+          const original=native.match(/^async function getSourcePart\([\s\S]*?^\}/m)?.[0];
+          assert.ok(original,'Single-part helper missing');
+          const identifier=original.match(/\.bind\(args\.caseId,\s*(\w+)\(args\),\s*part\)/)?.[1];
+          console.log('Native single-part source helper identifier:',identifier,'range references same helper:',Boolean(identifier&&helper.includes(identifier+'(args)')));
+          console.log('Native route count dispatch occurrences:',native.split('X-KT126-Part-Count').length-1);
+          console.log('Automatic range caller occurrences:',automatic.split('KT126_ORIGINAL_PART_RANGE_UNCONFIRMED').length-1);
+          console.log('Automatic native readers:',automatic.split('function createKt134NativeOriginalReader').length-1);
+          assert.ok(identifier);
+          assert.ok(helper.includes(identifier+'(args)'),'Published range handler references a different symbol than the working single-part route');
+          const chunk=native.match(/(?:var|const) (CHUNK\w*) = 256 \* 1024/)?.[1];
+          console.log('Native chunk variable:',chunk);
+          assert.equal(chunk,'CHUNK');
+          JS
