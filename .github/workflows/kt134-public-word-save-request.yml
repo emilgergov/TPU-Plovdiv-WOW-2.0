@@ -1,4 +1,4 @@
-name: Publish the approved cinematic sign-in and profile presentation
+name: Join the login card and smooth the profile narration
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -85,53 +85,25 @@ jobs:
            assert.match(await response.text(),/<form\b/i);
           }
           const before=await active(auto);
-          assert.equal(before,'3a5d51a1-7ff1-4e47-81cc-6fedf8286337');
+          assert.equal(before,'63c223fe-3b1a-4a36-808b-5ad5a95d51c1');
           const prior=await deployment(auto);
           const version=await api(auto,'/versions/'+before+'?include=modules',undefined,true);
           const asset=version.modules.find(m=>m.name===version.main_module);
           const original=Buffer.from(asset.content_base64,'base64').toString('utf8');
-          const loginLayout="/* Approved cinematic sign-in presentation */\nbody.auth-page{background:linear-gradient(90deg,#061e17bb,#10291f40 52%,#041811b5),linear-gradient(0deg,#071c16dd,transparent 65%),url('__PANORAMA__') center 56%/cover fixed!important}\nbody.auth-page>header,body.auth-page>main{width:min(92%,475px)!important;margin-left:auto!important;margin-right:clamp(24px,9vw,155px)!important}\nbody.auth-page>header{margin-top:clamp(40px,10vh,120px)!important;padding:25px 27px 13px!important;border:1px solid #c09f60;border-top:2px solid #e8c67d;border-bottom:0;border-radius:17px 17px 0 0;background:#14372bf5!important;box-shadow:0 -8px 26px #0004}\nbody.auth-page>header h1{max-width:16ch;margin-top:8px;font:700 clamp(27px,3vw,37px)/1.07 Georgia,serif;color:#ffdfa0}\nbody.auth-page>main{padding:0!important}\nbody.auth-page>main .auth{padding:10px 27px 24px!important;border:1px solid #c09f60!important;border-top:0!important;border-radius:0 0 17px 17px!important;background:linear-gradient(150deg,#14372bf5,#0b281ef7)!important;box-shadow:0 13px 36px #0007}\nbody.auth-page .auth form,body.auth-page .auth fieldset{grid-template-columns:minmax(0,1fr)!important}\nbody.auth-page .auth fieldset{padding:0!important;border:0!important}\nbody.auth-page .auth form button[type=submit]{grid-column:1/-1;width:100%;background:linear-gradient(#ffe6a4,#c79743)!important}\n@media(max-width:640px){body.auth-page>header,body.auth-page>main{margin-inline:auto!important}body.auth-page>header{margin-top:40px!important}}\n";
-          const profileLayout="/* Approved cinematic profile presentation */\nbody.auth-page.auth-profile{justify-content:flex-start!important;padding:70px 0 28px!important;background:linear-gradient(90deg,#051911f5 4%,#061a12de 36%,#10291a71 72%,#142b1a55),linear-gradient(0deg,#071c16fa 6%,transparent 73%),url('__PANORAMA__') center 49%/cover fixed!important}\nbody.auth-profile>header{display:none}\nbody.auth-profile>main{width:min(1260px,calc(100% - 64px))!important;max-width:none!important;margin:0 auto!important;text-align:left!important;padding:clamp(20px,5vh,52px) 0 0!important}\nbody.auth-profile>main .auth{display:flex;flex-direction:column;align-items:flex-start;background:none!important;border:0!important;box-shadow:none;padding:0!important}\n.wow-profile-story h1{font:700 clamp(38px,5.6vw,78px)/1.07 Georgia,serif!important;max-width:12ch;color:#ffdfa0!important;margin:0!important;text-shadow:0 3px 22px #000a}\n.wow-profile-intro{display:grid;max-width:610px;margin:17px 0 10px;color:#f8ecd5;font:clamp(15px,1.5vw,19px)/1.5 system-ui,sans-serif}\n .wow-profile-intro>span{grid-area:1/1}\n.wow-profile-full{opacity:0}\n.wow-profile-typed .word{white-space:nowrap;display:inline-block}\n.wow-profile-typed .letter{animation:wow-letter .06s steps(1,end) both;animation-delay:calc(var(--letter) * 18ms)}\n@keyframes wow-letter{from{opacity:0}to{opacity:1}}\n@media(prefers-reduced-motion:reduce){.wow-profile-typed .letter{animation:none}}\nbody.auth-profile .auth>p{margin:8px 0!important;text-align:left}\nbody.auth-profile .auth>p:has(a[href^=\"/kt134/dashboard\"]){display:block;font-size:0;margin:13px 0 0!important}\nbody.auth-profile a[href^=\"/kt134/dashboard\"]{display:inline-block;padding:13px 20px;font:bold 15px system-ui;text-decoration:none;box-shadow:0 4px 17px #e6b35338}\nbody.auth-profile .auth form{order:6;align-self:stretch;margin-top:17px;padding-top:12px;justify-content:flex-end}\n.wow-profile-features{order:5;align-self:stretch;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin-top:32px}\n.wow-profile-features section{position:relative;overflow:hidden;border:1px solid #a68b57;border-radius:13px;background:linear-gradient(180deg,#0b261c38,#071f16 80%),var(--feature-art) center 55%/cover;padding:52px 15px 15px;min-height:145px;text-align:left}\n.wow-profile-features h2{color:#ffe0a2;font:700 clamp(16px,1.65vw,22px)/1.15 Georgia;margin:0}\n.wow-profile-features p{font:13px/1.5 system-ui;color:#e9dfc9;margin:6px 0 0}\n@media(max-width:740px){body.auth-profile>main{width:calc(100% - 32px)!important}.wow-profile-features{grid-template-columns:repeat(2,minmax(0,1fr))}}\n@media(max-width:480px){body.auth-page.auth-profile{background-attachment:scroll!important}.wow-profile-features section{padding:31px 10px 11px}}\nbody.auth-profile .auth>p:not(:has(a)){display:block;font:14px/1.5 system-ui;color:#e9dfc9}\n";
-          const descriptions=[["Работа по преписки","Внасяне и прочит на документи, определяне на предмет и обхват и работа с архива."],["ГИС и имоти","Пространствен анализ и справки за имотите спрямо защитени зони и територии."],["Нормативна преценка","Приложими основания и предложение за процедура с EG Автор и независим рецензент."],["От анализ до Word","Класически или автоматичен ход през петте етапа. Проект по бланка за преглед от експерта."]];
-          const dashboard=version.modules.find(m=>m.name.endsWith('-KT134_CINEMATIC_DASHBOARD_PREVIEW.html'));
-          assert.ok(dashboard);
-          const art=[...Buffer.from(dashboard.content_base64,'base64').toString('utf8').matchAll(/--stage-art:url\('(data:image\/webp;base64,[A-Za-z0-9+/=]+)'\)/g)].map(x=>x[1]);
-          assert.equal(art.length,5);
-          const narration='Тук една преписка преминава от входните документи и картата на имотите до мотивирано предложение за процедура. Модулът подготвя проект на Word по бланка, а експертът преглежда резултата и взема окончателното решение.';
-          function escape(text){return text.replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[c])}
-          let index=0;
-          const typed=narration.split(' ').map(word=>'<span class="word">'+Array.from(word,c=>'<span class="letter" style="--letter:'+index+++'">'+escape(c)+'</span>').join('')+'</span>').join(' ');
-          const story='<div class="wow-profile-story"><h1>Експертният модул</h1><p class="wow-profile-intro"><span class="wow-profile-full">'+escape(narration)+'</span><span class="wow-profile-typed" aria-hidden="true">'+typed+'</span></p></div>';
-          const features='<div class="wow-profile-features">'+descriptions.map(([title,text],i)=>'<section style="--feature-art:url('+art[[0,2,3,4][i]]+')"><h2>'+escape(title)+'</h2><p>'+escape(text)+'</p></section>').join('')+'</div>';
-          function unique(source,old,replacement){
-           assert.equal(source.split(old).length,2,'Anchor: '+old.slice(0,90));
-           return source.replace(old,()=>replacement);
-          }
-          const loginAnchor='"<style>" + cinematicAccountBackdrop + "</style></head>"';
-          const loginReplacement='"<style>" + cinematicAccountBackdrop + '+JSON.stringify(loginLayout)+' .replaceAll("__PANORAMA__",panorama) + "</style></head>"';
-          const profileStart=original.indexOf('    if (path === "/kt134/profile" && request.method === "GET") {');
-          const profileEnd=original.indexOf('    if (path === "/kt134/dashboard") {',profileStart);
-          assert.ok(profileStart>=0&&profileEnd>profileStart);
-          const currentProfile=original.slice(profileStart,profileEnd);
-          const responseAnchor='      const response = new Response(profile.body, { status: profile.status, headers });';
-          const policyPatch=[
-           '      if (cinematic) {',
-           '        const csp = headers.get("Content-Security-Policy");',
-           '        if (csp && !/(?:^|;)\s*img-src\b/i.test(csp)) headers.set("Content-Security-Policy", csp + "; img-src data:");',
-           '        else if (csp && !/(?:^|;)\s*img-src[^;]*\bdata:/i.test(csp)) headers.set("Content-Security-Policy", csp.replace(/((?:^|;)\s*img-src)([^;]*)/i, (_,key,sources) => key + sources.replace(/\\s+\x27none\x27/g,"") + " data:"));',
-           '      }'
-          ];
-          // This change only allows embedded visual assets on the authenticated profile.
-          const policy=policyPatch.slice(0,3).join('\n')+'\n      }';
-          let nextProfile=unique(currentProfile,responseAnchor,policy+'\n'+responseAnchor);
-          const headAnchor='}).on("head", { element(el) {';
-          const inserted='}).on("main .auth", { element(el) { if (cinematic) { el.prepend('+JSON.stringify(story)+', { html: true }); el.append('+JSON.stringify(features)+', { html: true }); } } '+headAnchor;
-          nextProfile=unique(nextProfile,headAnchor,inserted);
-          const profileStyle='(cinematic ? cinematicAccountBackdrop : "")';
-          nextProfile=unique(nextProfile,profileStyle,'(cinematic ? cinematicAccountBackdrop + '+JSON.stringify(profileLayout)+' .replaceAll("__PANORAMA__",panorama) : "")');
-          const source=unique(unique(original,loginAnchor,loginReplacement),currentProfile,nextProfile);
-          assert.equal(unique(unique(source,loginReplacement,loginAnchor),nextProfile,currentProfile),original);
-          const file='/tmp/kt134-approved-entry.mjs';
+          const loginAnchor='/* Approved cinematic sign-in presentation */';
+          const profileAnchor='/* Approved cinematic profile presentation */';
+          for(const anchor of [loginAnchor,profileAnchor])assert.equal(original.split(anchor).length,2);
+          const loginCSS="\n/* Joined cinematic sign-in card */\nbody.auth-page{display:flex!important;flex-direction:column;justify-content:flex-start!important;box-sizing:border-box;padding-top:clamp(38px,10vh,115px)!important}\nbody.auth-page>header{margin-top:0!important;margin-bottom:0!important}\nbody.auth-page>main{margin-top:0!important;margin-bottom:25px!important}\n@media(max-width:640px){body.auth-page{padding-top:32px!important}body.auth-page>header{margin-top:0!important}}\n";
+          const profileCSS='/* Contiguous profile narration */\n.wow-profile-typed .word{animation:wow-letter .10s steps(1,end) both;animation-delay:calc(var(--letter) * 18ms)}\n.wow-profile-typed .letter{animation:none}\n@media(prefers-reduced-motion:reduce){.wow-profile-typed .word{animation:none}}\n';
+          const loginStyle=JSON.stringify(loginCSS).slice(1,-1);
+          const profileStyle=JSON.stringify(profileCSS).slice(1,-1);
+          const word=/<span class=\\"word\\">(?=<span class=\\"letter\\" style=\\"--letter:(\d+)\\">)/g;
+          const instances=[...original.matchAll(word)];
+          assert.ok(instances.length>15&&instances.length<50,'Unexpected affected word count');
+          let source=original.replace(loginAnchor,()=>loginAnchor+loginStyle).replace(profileAnchor,()=>profileAnchor+profileStyle);
+          source=source.replace(word,(_,ordinal)=>'<span class=\\"word\\" style=\\"--letter:'+ordinal+'\\">');
+          assert.equal(source.replace(loginStyle,'').replace(profileStyle,'').replace(/<span class=\\"word\\" style=\\"--letter:\d+\\">/g,'<span class=\\"word\\">'),original,'Only layout and word reveal markup may change');
+          const file='/tmp/kt134-entry-polish.mjs';
           writeFileSync(file,source);
           execFileSync(process.execPath,['--check',file],{stdio:['ignore','ignore','pipe']});
           const item={worker:auto,before,prior,version,source,asset,changed:true};
@@ -156,10 +128,10 @@ jobs:
            let currentLogin;
            for(let attempt=0;attempt<15;attempt++){
             currentLogin=await read(loginPath+'&verify='+next+'-'+attempt);
-            if(currentLogin.status===200&&currentLogin.body.includes('Approved cinematic sign-in presentation'))break;
+            if(currentLogin.status===200&&currentLogin.body.includes('Joined cinematic sign-in card'))break;
             await new Promise(resolve=>setTimeout(resolve,2000));
            }
-           assert.ok(currentLogin.body.includes('Approved cinematic sign-in presentation'));
+           assert.ok(currentLogin.body.includes('Joined cinematic sign-in card'));
            assert.deepEqual(formContract(currentLogin.body),formContract(oldLogin.body));
            const [newAuto,newProfile,newClassic]=await Promise.all([automatic,...guarded].map(read));
            assert.deepEqual(newAuto,oldAuto);
@@ -173,7 +145,7 @@ jobs:
             assert.ok(received,module.name);
             assert.equal(received.content_base64,module.name===asset.name?Buffer.from(source).toString('base64'):module.content_base64,module.name);
            }
-           console.log('KT134_ACCOUNT_VISUAL_LIVE '+next);
+           console.log('KT134_ENTRY_POLISH_LIVE '+next);
           }catch(error){
            if(await active(auto)===next)await activate(auto,before,prior.filter(v=>v.percentage===0&&v.version_id!==before));
            throw error;
