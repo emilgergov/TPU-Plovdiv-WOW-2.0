@@ -1,4 +1,4 @@
-name: Publish KT134 draft support for internal registry numbers
+name: Publish bounded retry for EG page review
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -56,10 +56,12 @@ jobs:
            return source.replace(anchor,()=>replacement);
           }
           function autoPatch(source){
-           const fix=replaceOnce(source,'  if (!externalConfirmed && !automaticE2) err3("KT126_EXTERNAL_NUMBER_UNCONFIRMED");\n','');
-           return replaceOnce(fix,
-            'registryConfirmed: c.externalConfirmed || !!(c.automaticE2 && c.internalNumber),',
-            'registryConfirmed: c.externalConfirmed || !!c.internalNumber,');
+           const previous=source.match(/\[408, 429, 502, 503, 504\]\.includes\(response\.status\)/)?.[0];
+           assert.ok(previous,'Existing original-review retry condition missing');
+           const retried=replaceOnce(source,previous,'[408, 429, 500, 502, 503, 504].includes(response.status)');
+           return replaceOnce(retried,
+            'if (!response.ok) invalid("EG_ORIGINAL_PAGE_REVIEW_FAILED");',
+            'if (!response.ok) { await response.body?.cancel().catch(() => {}); invalid("EG_ORIGINAL_PAGE_HTTP_" + response.status); }');
           }
           async function prepare(worker,patch){
            const before=await active(worker);
@@ -104,7 +106,7 @@ jobs:
            assert.match(html,/<form\b/i);
           }
           const items=[await prepare(auto,autoPatch)];
-          assert.equal(items[0].before,'a4908f36-77f6-4f34-8279-36f5e3002f68','An unrelated release has changed the KT134 baseline');
+          assert.equal(items[0].before,'6254ad6a-e6fc-4e66-b6da-a82f7fdea77d','An unrelated release has changed the KT134 baseline');
           const next=await Promise.all(items.map(upload));
           const deployed=[];
           try{
