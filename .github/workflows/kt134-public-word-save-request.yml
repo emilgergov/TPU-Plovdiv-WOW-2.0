@@ -59,8 +59,8 @@ jobs:
            return source.replace(anchor,()=>replacement);
           }
           function restoreClassicWordRoute(source){
-           const old='var classicVisualPath = /^\/__kt133_approved_visuals\.(?:css|js)$/;';
-           const fixed='var classicVisualPath = /^\/__kt133_(?:approved_visuals\.(?:css|js)|institutional_word\.mjs)$/;';
+           const old=String.raw`var classicVisualPath = /^\/__kt133_approved_visuals\.(?:css|js)$/;`;
+           const fixed=String.raw`var classicVisualPath = /^\/__kt133_(?:approved_visuals\.(?:css|js)|institutional_word\.mjs)$/;`;
            const updated=replaceOnce(source,old,fixed);
            const route=new Function(fixed+'return classicVisualPath;')();
            assert.ok(route.test('/__kt133_institutional_word.mjs'));
