@@ -58,8 +58,8 @@ jobs:
           async function request(worker, path='', body) {
            const response=await fetch(root+worker+path,{
             method:body?'POST':'GET',signal:AbortSignal.timeout(60000),
-            headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},
-            body:body?JSON.stringify(body):undefined
+            headers:{Authorization:'Bearer '+token,...(body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{})},
+            body:body instanceof FormData?body:body?JSON.stringify(body):undefined
            });
            if(!response.ok){
             const payload=await response.json().catch(()=>({}));
@@ -146,11 +146,13 @@ jobs:
            const runtime=version.resources.script_runtime;
            const bindings=version.resources.bindings.map(({name})=>({name,type:'inherit',version_id:before}));
            assert.ok(runtime?.compatibility_date);
-           const next=await api(worker,'/versions?deploy=false',{
-            main_module:entry.name,bindings,compatibility_date:runtime.compatibility_date,
-            compatibility_flags:runtime.compatibility_flags||[],
-            modules:[{name:entry.name,content_type:entry.type,content_base64:Buffer.from(entry.source).toString('base64')},...assets]
-           });
+           const form=new FormData();
+           const metadata={main_module:entry.name,bindings,compatibility_date:runtime.compatibility_date,
+            compatibility_flags:runtime.compatibility_flags||[]};
+           form.set('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');
+           form.set(entry.name,new Blob([entry.source],{type:entry.type}),entry.name);
+           for(const asset of assets)form.set(asset.name,new Blob([Buffer.from(asset.content_base64,'base64')],{type:asset.content_type}),basename(asset.name));
+           const next=await api(worker,'/versions?bindings_inherit=strict',form);
            const uploaded=await api(worker,'/versions/'+next.id);
            const shape=bindings=>bindings.map(({name,type})=>name+':'+type).sort();
            assert.deepEqual(shape(uploaded.resources.bindings),shape(version.resources.bindings));
