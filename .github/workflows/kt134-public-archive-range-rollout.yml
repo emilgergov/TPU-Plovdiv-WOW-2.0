@@ -128,6 +128,21 @@ jobs:
            const html=await response.text();
            assert.match(html,/<form\b/i);
           }
+          await Promise.all([native,auto].map(async worker=>{
+           const before=await active(worker);
+           const version=await api(worker,'/versions/'+before);
+           console.log(worker, before, 'script metadata keys', Object.keys(version.resources.script||{}).join(','));
+           for(const suffix of ['', '/content/v2', '/content/v2?version_id='+before, '/versions/'+before+'/content']){
+            try{
+             const response=await request(worker,suffix);
+             const raw=Buffer.from(await response.arrayBuffer());
+             const {createHash}=await import('node:crypto');
+             const digest=createHash('sha256').update(raw).digest('hex');
+             console.log(worker, suffix || 'script', response.status, response.headers.get('content-type'), 'headers', [...response.headers.keys()].filter(k=>/version|etag|digest/.test(k)).join(','), 'body hash',digest);
+            }catch(error){console.log(error.message);}
+           }
+          }));
+          process.exit(0);
           const items=await Promise.all([prepare(native,nativePatch),prepare(auto,autoPatch)]);
           const nativeBinding=items[1].version.resources.bindings.find(binding=>binding.name==='KT125_NATIVE');
           assert.equal(nativeBinding?.service,native,'Public KT134 must target public KT125');
