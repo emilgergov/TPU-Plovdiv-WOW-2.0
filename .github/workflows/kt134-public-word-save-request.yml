@@ -163,12 +163,19 @@ jobs:
           assert.equal(await active(auto),before);
           try{
            await activate(auto,next,prior.filter(v=>v.percentage===0));
-           const [newAuto,newProfile,newClassic]=await Promise.all([automatic,...guarded].map(read));
+           let newAuto,dash;
+           for(let attempt=0;attempt<15;attempt++){
+            const query='&verify='+next+'-'+attempt;
+            [newAuto,dash]=await Promise.all([read(automatic+query),read('/kt134/dashboard?preview=cinematic'+query)]);
+            if(newAuto.body.includes(autoStyle)&&dash.body.includes(dashStyle))break;
+            await new Promise(resolve=>setTimeout(resolve,2000));
+           }
            assert.equal(newAuto.status,200);
-           assert.ok(newAuto.body.includes(autoStyle)&&newAuto.body.includes(guidance));
+           assert.ok(newAuto.body.includes(autoStyle),'Automatic CSS did not reach the live endpoint');
+           assert.ok(newAuto.body.includes(guidance),'Updated guidance missing from the live endpoint');
+           const [newProfile,newClassic]=await Promise.all(guarded.map(read));
            assert.deepEqual(newProfile,oldProfile);
            assert.deepEqual(newClassic,oldClassic);
-           const dash=await read('/kt134/dashboard?preview=cinematic');
            assert.equal(dash.status,200);
            assert.ok(dash.body.includes(dashStyle));
            assert.match(dash.body,/<details id="auto">/);
