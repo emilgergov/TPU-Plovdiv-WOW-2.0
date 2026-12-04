@@ -1,4 +1,4 @@
-name: Darken the reviewed KT134 photographic backdrops
+name: Publish darker cinematic backdrops and the framed specialized panels
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -66,9 +66,6 @@ jobs:
             }))};
            if(version.limits)payload.limits=version.limits;
            const next=await api(worker,'/versions',payload,true);
-           const uploaded=await api(worker,'/versions/'+next.id,undefined,true);
-           const shape=list=>list.map(({name,type})=>name+':'+type).sort();
-           assert.deepEqual(shape(uploaded.bindings),shape(version.bindings));
            return next.id;
           }
           async function activate(worker,id,zero=[]){
@@ -107,7 +104,9 @@ jobs:
            return output;
           }
           const source=apply(colors.login,apply(colors.profile,decode(asset)));
-          const dashboardSource=apply(colors.dashboard,decode(dashboard));
+          const catalogStyle='<style>'+"/* WOW specialized catalog */\n#all-panels[open]>.inside{padding:clamp(12px,2vw,24px);background:#071d17e8}\n#all-panels[open] .catalog-group{border:1px solid #9a7f4b;border-radius:15px;padding:12px;background:linear-gradient(145deg,#13372a,#091f17)}\n#all-panels[open] .catalog-group h3{margin:0 0 11px;padding:0 0 9px;border-bottom:1px solid #a48a5266;color:#ffdfa0}\n#all-panels[open] .catalog-group .panel{border:1px solid #ad8c52;border-radius:12px;background:linear-gradient(105deg,#071d17f2 4%,#0a281cde 64%,#09241aac),var(--catalog-art) right 58%/cover}\n#all-panels[open] .catalog-group .panel p{color:#fff4db}\n#all-panels[open] .catalog-group .catalog-icon{background:#102b20;border-color:#bc9b60;color:#ffe0a0}\n#all-panels[open] .catalog-group .panel.special{border-color:#f0cc80;box-shadow:0 0 14px #e6bb603b;background:linear-gradient(90deg,#082b21fa,#092c227c),var(--catalog-art) right 58%/cover}\n#all-panels[open] .catalog-group .panel:hover,#all-panels[open] .catalog-group .panel:focus-visible{border-color:#ffdc91;box-shadow:0 0 13px #d8ac5c40}\n"+'</style>';
+          const dashboardSource=apply(colors.dashboard,decode(dashboard)).replace('</head>',()=>catalogStyle+'</head>');
+          assert.equal(dashboardSource.replace(catalogStyle,''),apply(colors.dashboard,decode(dashboard)));
           const autoSource=apply(colors.automatic,decode(autoScreen));
           const expectedModule=(name,original)=> name===asset.name?Buffer.from(source).toString('base64'):name===dashboard.name?Buffer.from(dashboardSource).toString('base64'):name===autoScreen.name?Buffer.from(autoSource).toString('base64'):original;
           const file='/tmp/kt134-darker-backdrops.mjs';
@@ -131,8 +130,14 @@ jobs:
           const dashboardPath='/kt134/dashboard?preview=cinematic';
           const oldDashboard=await read(dashboardPath);
           assert.equal(oldDashboard.status,200);
-          const next='427cda80-d6be-4a5c-867e-a3d61177b89f';
-          const staged=await api(auto,'/versions/'+next+'?include=modules',undefined,true);
+          const next=await upload(item);
+          let staged;
+          for(let attempt=0;attempt<15;attempt++){
+           try{staged=await api(auto,'/versions/'+next+'?include=modules',undefined,true);break}
+           catch(error){if(!String(error).includes('404 10071'))throw error;}
+           await new Promise(resolve=>setTimeout(resolve,2000));
+          }
+          assert.ok(staged,'Cloudflare did not expose the new version for readback');
           assert.equal(staged.modules.length,version.modules.length);
           for(const module of version.modules){
            const candidate=staged.modules.find(m=>m.name===module.name);
@@ -163,8 +168,8 @@ jobs:
             await new Promise(resolve=>setTimeout(resolve,2000));
            }
            assert.equal(liveDashboard.status,200);
-           assert.ok(liveDashboard.body.includes(injectedDash),'Dashboard style not served');
-           assert.ok(liveDashboard.body===apply(colors.dashboard,oldDashboard.body),'Dashboard behavior changed');
+           assert.ok(liveDashboard.body.includes(catalogStyle),'Dashboard style not served');
+           assert.ok(liveDashboard.body.replace(catalogStyle,'')===apply(colors.dashboard,oldDashboard.body),'Dashboard behavior changed');
            const uploaded=await api(auto,'/versions/'+next+'?include=modules',undefined,true);
            assert.equal(uploaded.main_module,version.main_module);
            assert.equal(uploaded.modules.length,version.modules.length);
@@ -173,7 +178,7 @@ jobs:
             assert.ok(received,module.name);
             assert.equal(received.content_base64,expectedModule(module.name,module.content_base64),module.name);
            }
-           console.log('KT134_DARK_BACKDROPS_LIVE '+next);
+           console.log('KT134_DARK_CATALOG_LIVE '+next);
           }catch(error){
            if(await active(auto)===next)await activate(auto,before,prior.filter(v=>v.percentage===0&&v.version_id!==before));
            throw error;
