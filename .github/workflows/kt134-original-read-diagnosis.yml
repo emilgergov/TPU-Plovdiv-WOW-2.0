@@ -40,11 +40,11 @@ jobs:
           const page=source.indexOf('async function handleKt134OriginalPage');
           const handler=page>=0?source.slice(page,page+5000):'';
           console.log(JSON.stringify({sourceMetadata:form.flatMap(x=>x.results),originalRoute:source.includes('/kt134/original-page-review'),hasEgKey:egBindingNames.includes('OPENAI_API_KEY'),hasEgPairing:egBindingNames.includes('AI_AUTHOR_ACCESS_TOKEN'),originalTransport:handler.includes('input_file')?'responses-file':null}));
-          for(const count of [1,4,8,16]){
-            const sql="SELECT c.part,c.bytes FROM kt126_chunks c JOIN kt126_registry r ON c.case_id=r.case_id WHERE r.internal_number=? AND c.source_id='original' AND c.part>=0 AND c.part<? ORDER BY c.part";
-            const response=await fetch(base+'/d1/database/'+db+'/query',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({sql,params:['EG-2026-000022',count]})});
-            const data=await response.json();
-            const rows=data.result?.flatMap(x=>x.results)||[];
-            console.log('Original range '+JSON.stringify({requested:count,http:response.status,ok:data.success,errors:data.errors?.map(x=>x.code),returned:rows.length,lengths:rows.map(x=>x.bytes?.length??x.bytes?.byteLength??null),sequence:rows.every((x,i)=>x.part===i)}));
-          }
+          const classic=await active('kt133-tpu-plovdiv-kt125-local-auth');
+          const gatewayCode=classic.modules.map(x=>Buffer.from(x.content_base64,'base64').toString('utf8')).join('\n');
+          console.log('Classic OCR config '+JSON.stringify({override:gatewayCode.includes('allowOcr:true'),reader:gatewayCode.includes('KT82_E01_SAFE_ZIP_INTAKE_V35.js'),reprocess:gatewayCode.includes('restoredIntake')}));
+          const sql="WITH last AS (SELECT v.content_json FROM kt126_versions v JOIN kt126_registry r ON r.case_id=v.case_id WHERE r.internal_number=? AND v.kind='state' ORDER BY v.revision DESC LIMIT 1) SELECT json_extract(j.value,'$.status') AS status,json_extract(j.value,'$.elapsed_ms') AS elapsed_ms FROM last,json_tree(last.content_json) j WHERE j.type='object' AND json_extract(j.value,'$.filename')=? LIMIT 8";
+          const entry=await call('/d1/database/'+db+'/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sql,params:['EG-2026-000022','p5/Not akt.pdf']})});
+          const classify=x=>typeof x==='string'?(x.includes('надвишено време')?'timeout':x.includes('не съдържа')||x.includes('липсва текст')?'empty':x.includes('OCR:')?'recognized':x.includes('OCR')?'ocr_error':x.includes('не поддържа')?'unsupported':'other'):null;
+          console.log('Classic stored PDF outcome '+JSON.stringify(entry.flatMap(x=>x.results).map(x=>({status:classify(x.status),elapsed_ms:x.elapsed_ms}))));
           JS
