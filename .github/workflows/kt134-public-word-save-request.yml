@@ -73,15 +73,21 @@ jobs:
           }
           async function activate(worker,id,zero=[]){
            await api(worker,'/deployments',{strategy:'percentage',versions:[{version_id:id,percentage:100},...zero]});
-           assert.equal(await active(worker),id);
+           for(let attempt=0;attempt<15;attempt++){
+            if(await active(worker)===id)return;
+            await new Promise(resolve=>setTimeout(resolve,2000));
+           }
+           assert.equal(await active(worker),id,'Cloudflare rollout did not settle');
           }
           async function checkLogin(worker){
            const response=await fetch('https://'+worker+'.emilgergov.workers.dev/auth/login',{redirect:'manual',signal:AbortSignal.timeout(15000)});
            assert.equal(response.status,200,worker+' login');
            assert.match(await response.text(),/<form\b/i);
           }
-          const before=await active(auto);
-          assert.equal(before,'18e7e268-7d25-4807-83a1-a3f6ab63bdca');
+          const before='18e7e268-7d25-4807-83a1-a3f6ab63bdca';
+          const pending='a9062e45-7e63-48b0-bad7-5a5710ca2428';
+          const observed=await active(auto);
+          assert.ok([before,pending].includes(observed),'Unexpected active Worker version');
           const prior=await deployment(auto);
           const version=await api(auto,'/versions/'+before+'?include=modules',undefined,true);
           assert.equal(version.id,before);
@@ -113,12 +119,12 @@ jobs:
           const standard='/kt134/final-test';
           const [oldVisual,oldStandard,oldLogin,oldClassic]=await Promise.all([cinematic,standard,'/auth/login?preview=cinematic','/__kt133_institutional_word.mjs'].map(read));
           assert.equal(oldVisual.status,200);
-          assert.equal(oldVisual.body,original,'Live automatic screen and pinned source differ');
+          assert.equal(oldVisual.body,observed===pending?source:original,'Live automatic screen and pinned source differ');
           assert.equal(oldStandard.status,200);
           assert.equal(oldLogin.status,200);
           assert.equal(oldClassic.status,303);
-          const next=await upload(item);
-          assert.equal(await active(auto),before);
+          const next=observed===pending?pending:await upload(item);
+          assert.equal(await active(auto),observed);
           try{
            await activate(auto,next,prior.filter(v=>v.percentage===0));
            const [visual,plain,login,classic]=await Promise.all([cinematic,standard,'/auth/login?preview=cinematic','/__kt133_institutional_word.mjs'].map(read));
