@@ -131,7 +131,15 @@ jobs:
           const dashboardPath='/kt134/dashboard?preview=cinematic';
           const oldDashboard=await read(dashboardPath);
           assert.equal(oldDashboard.status,200);
-          const next=await upload(item);
+          const next='427cda80-d6be-4a5c-867e-a3d61177b89f';
+          const staged=await api(auto,'/versions/'+next+'?include=modules',undefined,true);
+          assert.equal(staged.modules.length,version.modules.length);
+          for(const module of version.modules){
+           const candidate=staged.modules.find(m=>m.name===module.name);
+           assert.ok(candidate,module.name);
+           assert.equal(candidate.content_base64,expectedModule(module.name,module.content_base64),module.name);
+          }
+          assert.deepEqual(staged.bindings.map(b=>b.name+':'+b.type).sort(),version.bindings.map(b=>b.name+':'+b.type).sort());
           assert.equal(await active(auto),before);
           try{
            await activate(auto,next,prior.filter(v=>v.percentage===0));
