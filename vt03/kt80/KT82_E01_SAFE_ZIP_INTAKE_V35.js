@@ -73,7 +73,7 @@ async function extractText(data,name,options={}){
    if(pageText.replace(/[^\p{L}\p{N}]/gu,'').length<25)extractText.lastPageWarnings.push('стр. '+i+' — недостатъчно разчетен текст');
    parts.push(pageText);
    extractText.lastPageText.push({page:i,text:pageText.slice(0,12000)});
-  }}finally{if(worker)await worker.terminate()}
+  }}finally{if(worker)await withDeadline(worker.terminate(),3000,'OCR приключване').catch(()=>{})}
   return parts.join('\n');
  }
  if(/\.doc$/i.test(name)){
@@ -207,7 +207,7 @@ async function process(file){
    try{
     const unpacked=await readEntry(bytes,v,item);
     if(unpacked.byteLength!==item.size)throw Error('Несъответствие в ZIP размер.');
-    extractText.lastOcrPages=0;extractText.lastOcrError='';extractText.lastPageWarnings=[];extractText.lastPageText=[];text=await withDeadline(extractText(unpacked,item.name,{allowOcr:/уведомлен|uvedomlen|notification/i.test(item.name)||(!leading.size&&!all.size&&/\.pdf$/i.test(item.name))}),90000,'Прочит на документ '+item.name);
+    extractText.lastOcrPages=0;extractText.lastOcrError='';extractText.lastPageWarnings=[];extractText.lastPageText=[];text=await withDeadline(extractText(unpacked,item.name,{allowOcr:true}),90000,'Прочит на документ '+item.name);
     status=text.trim()?(extractText.lastOcrPages?'OCR: '+extractText.lastOcrPages+' сканирани страници; експертна проверка':'текстът е прочетен'):(extractText.lastOcrError?'НЕПРОЧЕТЕН: OCR неуспешен — '+extractText.lastOcrError:'НЕПРОЧЕТЕН: няма извлекаем текст (възможно сканиран документ)');if(extractText.lastPageWarnings?.length)status+='; ПРОВЕРКА: '+extractText.lastPageWarnings.join(', ');if(/\.pdf$/i.test(item.name)&&!/уведомлен|notification/i.test(item.name)&&extractText.lastPageWarnings?.length)status+='; OCR на приложението е отложен за документален анализ';if(text.trim())documentTexts.push({source:item.name,text:text.slice(0,150000)});
     if(/\.pdf$/i.test(item.name)&&Array.isArray(extractText.lastPageText))for(const pg of extractText.lastPageText)pageIndex.push({file:item.name,page:pg.page,text:pg.text});
     // Distinguish cadastral context: neighbours and former IDs are evidence, not project parcels.
