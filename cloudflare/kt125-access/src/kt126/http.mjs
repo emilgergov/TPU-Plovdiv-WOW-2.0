@@ -1,5 +1,5 @@
 import {createCase,listCases,readState,changeCase,validCaseId,readHistory} from './registry.mjs';
-import {sourceInfo,startSource,putSourcePart,finishSource,getSourcePart,listSources} from './files.mjs';
+import {sourceInfo,startSource,putSourcePart,finishSource,getSourcePart,getSourcePartRange,listSources} from './files.mjs';
 import {saveArtifact,listArtifacts,readArtifact} from './artifacts.mjs';
 export const registryJson=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff'}});
 export async function registryHttp({request,env,who,config,now=Date.now()}){
@@ -14,7 +14,14 @@ export async function registryHttp({request,env,who,config,now=Date.now()}){
   const history=path.match(/^\/kt126\/registry\/([0-9a-f-]{36})\/history$/i);if(history){const items=await readHistory({...args,caseId:history[1]});return items?registryJson({items}):registryJson({error:'Нямате достъп до историята на преписката.'},403)}
   if(artifacts){const a={...args,caseId:artifacts[1]};if(artifacts[2]){const doc=await readArtifact(a,artifacts[2]);return doc?new Response(new Uint8Array(doc.bytes),{headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(doc.filename),'Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff'}}):registryJson({error:'Нямате достъп до документа.'},403)}const items=await listArtifacts(a);return items?registryJson({items}):registryJson({error:'Нямате достъп до преписката.'},403)}
   if(source){const a={...args,caseId:source[1],sourceId:source[2]};if(!source[3]){const file=await sourceInfo(a);return file?registryJson({file}):registryJson({error:'Оригиналът не е наличен.'},404)}
-   if(source[4]!==undefined){const row=await getSourcePart(a,Number(source[4]));return row?new Response(new Uint8Array(row.bytes),{headers:{'Content-Type':'application/octet-stream','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'"}}):registryJson({error:'Нямате достъп до оригинала.'},403)}
+   if(source[4]!==undefined){
+    const count=new URL(request.url).searchParams.get('count');
+    if(count!==null){
+     const result=await getSourcePartRange(a,Number(source[4]),Number(count));
+     if(result.status!==200)return registryJson({error:'ORIGINAL_PART_RANGE_UNAVAILABLE'},result.status);
+     return new Response(result.bytes,{headers:{'Content-Type':'application/octet-stream','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'",'X-KT126-Part-Count':count}});
+    }
+    const row=await getSourcePart(a,Number(source[4]));return row?new Response(new Uint8Array(row.bytes),{headers:{'Content-Type':'application/octet-stream','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'"}}):registryJson({error:'Нямате достъп до оригинала.'},403)}
   }
   if(path==='/kt126/registry')return registryJson({items:await listCases(args)});
   if(detail&&validCaseId(detail[1])&&!detail[2]){const data=await readState({...args,caseId:detail[1]});return data?registryJson(data):registryJson({error:'Нямате достъп до тази преписка.'},403)}
