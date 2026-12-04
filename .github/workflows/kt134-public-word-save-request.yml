@@ -1,4 +1,4 @@
-name: Publish the approved KT134 automatic screen CSS
+name: Localize the automatic screen file picker
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -84,31 +84,30 @@ jobs:
            assert.equal(response.status,200,worker+' login');
            assert.match(await response.text(),/<form\b/i);
           }
-          const before='18e7e268-7d25-4807-83a1-a3f6ab63bdca';
-          const pending='a9062e45-7e63-48b0-bad7-5a5710ca2428';
-          const observed=await active(auto);
-          assert.ok([before,pending].includes(observed),'Unexpected active Worker version');
+          const before=await active(auto);
+          assert.equal(before,'a9062e45-7e63-48b0-bad7-5a5710ca2428');
           const prior=await deployment(auto);
           const version=await api(auto,'/versions/'+before+'?include=modules',undefined,true);
-          assert.equal(version.id,before);
-          function moduleWith(suffix){
-           const found=version.modules.filter(m=>m.name.endsWith(suffix));
-           assert.equal(found.length,1,suffix);
-           return found[0];
-          }
-          function decode(m){return Buffer.from(m.content_base64,'base64').toString('utf8')}
-          const asset=moduleWith('-KT134_CINEMATIC_AUTOMATIC_PREVIEW.html');
-          const dashboard=moduleWith('-KT134_CINEMATIC_DASHBOARD_PREVIEW.html');
-          const original=decode(asset);
-          const art=[...decode(dashboard).matchAll(/--stage-art:url\('(data:image\/webp;base64,[A-Za-z0-9+/=]+)'\)/g)].map(x=>x[1]);
-          assert.equal(art.length,5,'Missing existing stage illustrations');
-          const css="/* KT134 automatic screen. Keep the existing controls and runtime stage states. */\nhtml.kt134-embedded .kt134-unified{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;padding:14px;border:1px solid #8e774a;border-radius:17px;background:linear-gradient(180deg,#0f2d23,#0a211a 72%)}\nhtml.kt134-embedded .kt134-unified>.kt134-screen-tools,\nhtml.kt134-embedded .kt134-unified>.auto,\nhtml.kt134-embedded .kt134-unified>.kt134-progress-panel{grid-column:1/-1}\nhtml.kt134-embedded .kt134-unified>.kt134-intake-choices{gap:10px;margin:0}\nhtml.kt134-embedded .kt134-unified>.unified-start{align-self:center;margin:0}\nhtml.kt134-embedded .kt134-unified .unified-start #start{min-width:0;padding:12px 16px;font:700 13px system-ui;border-radius:10px}\nhtml.kt134-embedded .kt134-unified .kt134-choice{min-height:0;padding:8px 11px;background:#102e24!important;border:1px solid #819269!important;color:#f5e9d0!important;box-shadow:none}\nhtml.kt134-embedded .kt134-unified .kt134-choice.active{border-color:#e4bd70!important;box-shadow:inset 0 0 0 1px #b0874133}\nhtml.kt134-embedded .kt134-unified .kt134-choice .choice-title,\nhtml.kt134-embedded .kt134-unified .kt134-choice .choice-note{color:#ece1c7!important}\nhtml.kt134-embedded .kt134-unified .kt134-choice .choice-title{font-size:12px}\nhtml.kt134-embedded .kt134-unified .kt134-choice .choice-note:empty{display:none}\nhtml.kt134-embedded .kt134-unified .kt134-choice:is(#kt134-new-intake,#kt134-existing-intake) :is(input,select){min-height:32px;padding:4px 7px;margin:0;border-width:1px!important}\nhtml.kt134-embedded .kt134-unified .kt134-choice input::file-selector-button{padding:3px 7px!important}\nhtml.kt134-embedded .kt134-unified>.auto{margin:17px 0 0;padding:14px 14px 0;border-color:#857045;background:linear-gradient(180deg,#0b261e94,#0b241c 93%),var(--kt134-art3) center 52%/cover}\nhtml.kt134-embedded .kt134-unified .autohead{padding:0 0 10px;margin-bottom:12px}\nhtml.kt134-embedded .kt134-unified .auto-label strong{font:700 clamp(20px,2.4vw,31px)/1.13 Georgia,serif;color:#ffe1a0}\nhtml.kt134-embedded .kt134-unified .route{--gate-width:clamp(48px,6vw,76px);display:grid;grid-template-columns:var(--gate-width) repeat(5,minmax(0,1fr)) var(--gate-width);align-items:end;gap:8px;min-height:0;padding:0 0 26px}\nhtml.kt134-embedded .kt134-unified .route::before{top:auto;bottom:15px;height:2px;left:calc(var(--gate-width) / 2);right:calc(var(--gate-width) / 2);transform:none}\nhtml.kt134-embedded .kt134-unified .route .gate{height:46px;min-height:0;margin:0;padding:0;border:1px solid #e1bc72;border-radius:11px 11px 5px 5px;background:#112c22;box-shadow:none;font:700 15px Georgia,serif}\nhtml.kt134-embedded .kt134-unified .route .gate::before{display:none}\nhtml.kt134-embedded .kt134-unified .route .gate::after{content:\"\";position:absolute;top:100%;left:50%;width:1px;height:12px;background:#d9b66d}\nhtml.kt134-embedded .kt134-unified .route .node{position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;text-align:left;width:100%;height:130px;padding:9px 10px;gap:4px;border:1px solid #92815b;border-radius:11px;color:#f3d594;background:linear-gradient(180deg,#0b201736 1%,#0b211845 38%,#092219 95%),var(--art) center/cover;box-shadow:none;font:700 13px/1.1 system-ui}\nhtml.kt134-embedded .kt134-unified .route .node::before{content:var(--label);position:static;order:1;display:block;width:auto;height:auto;transform:none;color:#f7ecd5;font:700 clamp(12px,1.3vw,17px)/1.15 Georgia,serif}\nhtml.kt134-embedded .kt134-unified .route .node::after{content:\"\";position:absolute;top:auto;bottom:-19px;left:50%;transform:translateX(-50%);width:12px;height:12px;border:2px solid #889581;border-radius:50%;background:#10271e;box-sizing:border-box}\nhtml.kt134-embedded .kt134-unified .route .node.done{border-color:#81ae76;background:linear-gradient(180deg,#18452640,#0c281cb0 69%,#092219),var(--art) center/cover}\nhtml.kt134-embedded .kt134-unified .route .node.done::after{content:\"✓\";bottom:-20px;display:grid;place-items:center;width:15px;height:15px;background:#457641;border-color:#96ca76;color:white;font:10px/1 system-ui}\nhtml.kt134-embedded .kt134-unified .route .node.active{border-color:#ffdc84;background:linear-gradient(180deg,#30261922,#0b211855 41%,#092219 94%),var(--art) center/cover;box-shadow:0 0 16px #f6bf5869,inset 0 0 0 1px #e6b95d}\nhtml.kt134-embedded .kt134-unified .route .node.active::after{background:#f8cc6f;border-color:#ffebaf;box-shadow:0 0 13px #ffc762}\n.route .node:nth-child(2){--art:var(--kt134-art1);--label:\"Внасяне и анализ\"}\n.route .node:nth-child(3){--art:var(--kt134-art2);--label:\"Предмет и обхват\"}\n.route .node:nth-child(4){--art:var(--kt134-art3);--label:\"Имоти и пространствен анализ\"}\n.route .node:nth-child(5){--art:var(--kt134-art4);--label:\"Нормативна и процедурна преценка\"}\n.route .node:nth-child(6){--art:var(--kt134-art5);--label:\"Определяне на процедурата\"}\nhtml.kt134-embedded .kt134-unified>.auto+.kt134-progress-panel{padding:8px 14px 14px;border-color:#857045;background:#0b241c}\nhtml.kt134-embedded .kt134-unified .kt134-progress-body{display:grid;grid-template-columns:76px minmax(0,1fr);grid-template-areas:\"heading status\" \"heading bar\";align-items:center;gap:5px 12px;border:1px solid #8e774a80;background:#0a2019;padding:10px 12px;border-radius:10px}\nhtml.kt134-embedded .kt134-unified .kt134-progress-heading{grid-area:heading;justify-content:center;min-height:61px}\nhtml.kt134-embedded .kt134-unified .kt134-progress-heading #kt134-percent{order:1;display:grid;place-items:center;aspect-ratio:1;width:58px;border:2px solid #be9f5e;border-radius:50%;font:700 21px Georgia;color:#ffe3a3}\nhtml.kt134-embedded .kt134-unified .kt134-progress-heading>strong:first-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}\nhtml.kt134-embedded .kt134-unified .kt134-progress-track{grid-area:bar;height:11px;border-width:1px}\nhtml.kt134-embedded .kt134-unified .kt134-progress-foot{grid-area:status;gap:6px;min-width:0}\n@media(max-width:850px){html.kt134-embedded .kt134-unified{grid-template-columns:minmax(0,1fr)}html.kt134-embedded .kt134-unified>.unified-start{margin-top:8px}html.kt134-embedded .kt134-unified .route .node{padding:7px;height:110px}}\n@media(max-width:570px){html.kt134-embedded .kt134-unified{padding:8px}html.kt134-embedded .kt134-unified .kt134-intake-choices{grid-template-columns:minmax(0,1fr)}html.kt134-embedded .kt134-unified .route{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:0}html.kt134-embedded .kt134-unified .route::before,html.kt134-embedded .kt134-unified .route .gate::after{display:none}html.kt134-embedded .kt134-unified .route .gate{align-self:stretch;height:29px}html.kt134-embedded .kt134-unified .route .node{min-height:49px;height:auto;justify-content:center;padding:5px 30px 5px 10px}html.kt134-embedded .kt134-unified .route .node::after{top:50%;left:auto;right:9px;bottom:auto;transform:translateY(-50%)}html.kt134-embedded .kt134-unified .kt134-progress-body{grid-template-columns:47px minmax(0,1fr);gap:4px 7px;padding:7px}html.kt134-embedded .kt134-unified .kt134-progress-heading #kt134-percent{width:41px;font-size:16px}html.kt134-embedded .kt134-unified .kt134-progress-foot{flex-wrap:wrap}}\n";
-          const embed=':root{'+art.map((image,index)=>'--kt134-art'+(index+1)+':url("'+image+'");').join('')+'}';
+          const assets=version.modules.filter(m=>m.name.endsWith('-KT134_CINEMATIC_AUTOMATIC_PREVIEW.html'));
+          assert.equal(assets.length,1);
+          const [asset]=assets;
+          const original=Buffer.from(asset.content_base64,'base64').toString('utf8');
+          const native=original.match(/<input id="kt134-new-file"[^>]*>/g);
+          assert.equal(native?.length,1);
+          const [control]=native;
+          const picker='<span class="kt134-file-picker">'+control+'<span aria-hidden="true">Избери файл</span></span>';
+          const css=[
+           '.kt134-file-picker{display:contents}.kt134-file-picker>span{display:none}',
+           'html.kt134-embedded .kt134-file-picker{position:relative;display:flex;align-items:center;padding:3px 6px;min-height:32px;background:#164432;border:1px solid #b49b62;border-radius:8px;cursor:pointer}',
+           'html.kt134-embedded .kt134-file-picker:focus-within{outline:2px solid #ffdfa0;outline-offset:2px}',
+           'html.kt134-embedded .kt134-file-picker>span{display:inline-block;background:linear-gradient(#ffe8a6,#c69642);color:#182216;border:1px solid #e8c67b;border-radius:5px;padding:3px 9px;font:700 12px system-ui}',
+           'html.kt134-embedded .kt134-file-picker>input#kt134-new-file{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;z-index:1}',
+           'html.kt134-embedded .kt134-file-picker:has(input:disabled){opacity:.6;cursor:default}'
+          ].join('\n');
           const anchor='</style><script>';
-          assert.equal(original.split(anchor).length,2,'Unexpected automatic screen markup');
-          const injected=embed+css;
-          const source=original.replace(anchor,()=>injected+anchor);
-          assert.equal(source.replace(injected,''),original,'Only an inline CSS addition is permitted');
+          assert.equal(original.split(anchor).length,2);
+          const source=original.replace(control,()=>picker).replace(anchor,()=>css+anchor);
+          assert.equal(source.replace(picker,()=>control).replace(css,''),original,'Only file picker presentation may change');
           const item={worker:auto,before,prior,version,source,asset,changed:true};
           const origin='https://'+auto+'.emilgergov.workers.dev';
           async function read(path){
@@ -119,12 +118,12 @@ jobs:
           const standard='/kt134/final-test';
           const [oldVisual,oldStandard,oldLogin,oldClassic]=await Promise.all([cinematic,standard,'/auth/login?preview=cinematic','/__kt133_institutional_word.mjs'].map(read));
           assert.equal(oldVisual.status,200);
-          assert.equal(oldVisual.body,observed===pending?source:original,'Live automatic screen and pinned source differ');
+          assert.equal(oldVisual.body,original,'Live automatic screen and pinned source differ');
           assert.equal(oldStandard.status,200);
           assert.equal(oldLogin.status,200);
           assert.equal(oldClassic.status,303);
-          const next=observed===pending?pending:await upload(item);
-          assert.equal(await active(auto),observed);
+          const next=await upload(item);
+          assert.equal(await active(auto),before);
           try{
            await activate(auto,next,prior.filter(v=>v.percentage===0));
            const [visual,plain,login,classic]=await Promise.all([cinematic,standard,'/auth/login?preview=cinematic','/__kt133_institutional_word.mjs'].map(read));
@@ -143,7 +142,7 @@ jobs:
             assert.ok(received,module.name);
             assert.equal(received.content_base64,module.name===asset.name?Buffer.from(source).toString('base64'):module.content_base64,module.name);
            }
-           console.log('KT134_AUTOMATIC_VISUAL_LIVE '+next);
+           console.log('KT134_BG_FILE_PICKER_LIVE '+next);
           }catch(error){
            if(await active(auto)===next)await activate(auto,before,prior.filter(v=>v.percentage===0));
            throw error;
