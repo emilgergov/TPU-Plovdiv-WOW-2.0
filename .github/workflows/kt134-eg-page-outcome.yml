@@ -30,11 +30,13 @@ jobs:
           })});
           const data=await result.json();
           console.log('Observability HTTP',result.status,'result fields',Object.keys(data.result||{}).join(','),'errors',data.errors?.map(e=>e.code));
-          const events=data.result?.events?.events||data.result?.events||[];
+          const eventData=data.result?.events;
+          console.log('Event container shape',Object.entries(eventData||{}).map(([k,v])=>[k,Array.isArray(v)?v.length:typeof v]));
+          const events=Array.isArray(eventData)?eventData:Object.values(eventData||{}).find(Array.isArray)||[];
           for(const e of Array.isArray(events)?events:[]){
            const w=e.source?.$workers||e.$workers||{};
            const m=e.source?.$metadata||e.$metadata||{};
-           if(!w.event?.request?.url?.endsWith('/kt134/original-page-review')&&w.outcome==='ok')continue;
+           console.log('Event field names',Object.keys(e),Object.keys(e.source||{}),Object.keys(w));
            console.log('Invocation',m.timestamp||e.timestamp,w.outcome,w.event?.response?.status,w.cpuTimeMs);
           }
           JS
