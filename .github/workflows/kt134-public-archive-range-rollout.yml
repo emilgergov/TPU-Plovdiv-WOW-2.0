@@ -56,12 +56,15 @@ jobs:
            return source.replace(anchor,()=>replacement);
           }
           function autoPatch(source){
-           const previous=source.match(/\[408, 429, 502, 503, 504\]\.includes\(response\.status\)/)?.[0];
-           assert.ok(previous,'Existing original-review retry condition missing');
-           const retried=replaceOnce(source,previous,'[408, 429, 500, 502, 503, 504].includes(response.status)');
-           return replaceOnce(retried,
-            'if (!response.ok) invalid("EG_ORIGINAL_PAGE_REVIEW_FAILED");',
+           const anchor='if (!response.ok) invalid("EG_ORIGINAL_PAGE_REVIEW_FAILED");';
+           const reviewed=replaceOnce(source,anchor,
             'if (!response.ok) { await response.body?.cancel().catch(() => {}); invalid("EG_ORIGINAL_PAGE_HTTP_" + response.status); }');
+           const legacy=reviewed.match(/if \(!\[(\d+(?:, \d+)*)\]\.includes\(response\.status\)\) return response/);
+           const other=reviewed.match(/if \(response && !\[(\d+(?:, \d+)*)\]\.includes\(response\.status\)\) return response/);
+           const retry=other||legacy;
+           assert.ok(retry,'Legacy original page retry condition missing');
+           const list=[...new Set([...retry[1].split(', '), '500'])].sort().join(', ');
+           return replaceOnce(reviewed,retry[0],retry[0].replace('['+retry[1]+']','['+list+']'));
           }
           async function prepare(worker,patch){
            const before=await active(worker);
