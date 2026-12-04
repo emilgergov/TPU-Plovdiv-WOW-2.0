@@ -1,4 +1,4 @@
-name: Refine the three approved KT134 controls
+name: Correct the published KT134 dashboard link label
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -82,7 +82,7 @@ jobs:
            assert.match(await response.text(),/<form\b/i);
           }
           const before=await active(auto);
-          assert.equal(before,'84fd7877-e7a3-4760-a12f-356aa7f2ec40');
+          assert.equal(before,'598ffedf-6212-4e53-a58f-99fdad7b10b1');
           const prior=await deployment(auto);
           const version=await api(auto,'/versions/'+before+'?include=modules',undefined,true);
           const main=version.modules.find(m=>m.name===version.main_module);
@@ -97,26 +97,21 @@ jobs:
            assert.equal(output.slice(0,index)+anchor+output.slice(index+replacement.length),input);
            return output;
           }
-          const dashStyle='KT134 automatic entry emphasis';
-          const autoStyle='<style>/* KT134 actual current stage */\nhtml.kt134-embedded .kt134-unified #kt134-current-stage{flex:0 0 100%;color:#ffe3a3;font-size:clamp(15px,1.35vw,18px);line-height:1.3}\nhtml.kt134-embedded:has(#error:not([hidden])) #kt134-current-stage{display:none}\n</style>';
-          const guidance='Качете файл или изберете преписка от архива.';
-          const oldAutoSource=decode(automaticModule);
-          let autoSource=replaceOne(oldAutoSource,'</head>',autoStyle+'</head>');
-          autoSource=replaceOne(autoSource,'<span id="subtitle" aria-live="polite">','<strong id="kt134-current-stage" hidden></strong><span id="subtitle" aria-live="polite">');
-          autoSource=replaceOne(autoSource,"if(event.label)el('subtitle').textContent='Етап '+event.stage+' от 5 · '+event.label;","if(event.label)el('subtitle').textContent=event.label;");
-          autoSource=replaceOne(autoSource,'function render(n){',`function render(n){
-           const current=el('kt134-current-stage');
-           current.hidden=n<1||n>=labels.length;
-           current.textContent=current.hidden?'':'Етап '+(n+1)+' от '+labels.length+' · '+labels[n];
-           `);
-          const expectedModule=(name,old)=>name===automaticModule.name?Buffer.from(autoSource).toString('base64'):old;
-          const source=decode(main);
-          const file='/tmp/kt134-approved-visual-controls.mjs';
+          const original=decode(main);
+          const routeStart=original.indexOf('if (path === "/kt134/profile"');
+          assert.ok(routeStart>=0);
+          const routeEnd=original.indexOf('if (path === "/kt134/dashboard"',routeStart);
+          assert.ok(routeEnd>routeStart);
+          const profile=original.slice(routeStart,routeEnd);
+          const handler=/(\.on\(\s*['"]a\[href="\/module\/"\],a\[href="\/module"\]['"][\s\S]{0,100}?element\((\w+)\)\s*\{)/g;
+          const matches=[...profile.matchAll(handler)];
+          assert.equal(matches.length,1,'Expected the native module link handler within the profile route');
+          const [anchor,,element]=matches[0];
+          const updated=replaceOne(profile,anchor,anchor+' if(cinematic) '+element+'.setInnerContent("Към работното табло");');
+          const source=replaceOne(original,profile,updated);
+          const expectedModule=(name,old)=>name===main.name?Buffer.from(source).toString('base64'):old;
+          const file='/tmp/kt134-profile-label.mjs';
           writeFileSync(file,source);
-          execFileSync(process.execPath,['--check',file],{stdio:['ignore','ignore','pipe']});
-          const script=autoSource.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
-          assert.ok(script);
-          writeFileSync(file,script);
           execFileSync(process.execPath,['--check',file],{stdio:['ignore','ignore','pipe']});
           const item={worker:auto,before,version,changed:true};
           const origin='https://'+auto+'.emilgergov.workers.dev';
@@ -150,22 +145,10 @@ jobs:
           assert.equal(await active(auto),before);
           try{
            await activate(auto,next,prior.filter(v=>v.percentage===0));
-           let newAuto,dash;
-           for(let attempt=0;attempt<15;attempt++){
-            const query='&verify='+next+'-'+attempt;
-            [newAuto,dash]=await Promise.all([read(automatic+query),read('/kt134/dashboard?preview=cinematic'+query)]);
-            if(newAuto.body.includes(autoStyle)&&dash.body.includes(dashStyle))break;
-            await new Promise(resolve=>setTimeout(resolve,2000));
-           }
-           assert.equal(newAuto.status,200);
-           assert.ok(newAuto.body.includes(autoStyle));
-           assert.ok(newAuto.body.includes(guidance));
-           const [newProfile,newClassic]=await Promise.all(guarded.map(read));
+           const [newAuto,newProfile,newClassic]=await Promise.all([automatic,...guarded].map(read));
+           assert.deepEqual(newAuto,oldAuto);
            assert.deepEqual(newProfile,oldProfile);
            assert.deepEqual(newClassic,oldClassic);
-           assert.equal(dash.status,200);
-           assert.ok(dash.body.includes(dashStyle));
-           assert.match(dash.body,/<details id="auto">/);
            await checkLogin(auto);
            console.log('KT134_APPROVED_CONTROLS_LIVE '+next);
           }catch(error){
