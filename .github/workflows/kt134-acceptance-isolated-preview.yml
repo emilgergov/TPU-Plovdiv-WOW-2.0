@@ -1,0 +1,150 @@
+name: Verify the current KT134 build through Word
+on:
+  push:
+    branches: [work/kt125-kt134-isolated-deploy]
+    paths: ['.github/workflows/kt134-acceptance-isolated-preview.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'PY'
+          import zipfile
+          from xml.sax.saxutils import escape
+          text = "СИНТЕТИЧНА ТЕСТОВА ПРЕПИСКА. Възражение срещу писмо по преписка ТЕСТ-134/03.12.2026. Възложителят оспорва непълно описание на обхвата в писмо относно модернизация на съществуващо производствено помещение. Иска преразглеждане и уточнение на изисканата информация. Възражението не заявява ново инвестиционно предложение, нови имоти или промяна на териториалния обхват. Приложение няма."
+          with zipfile.ZipFile('kt134-live-test.docx', 'w', zipfile.ZIP_DEFLATED) as doc:
+              doc.writestr('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+              doc.writestr('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+              doc.writestr('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>'+escape(text)+'</w:t></w:r></w:p></w:body></w:document>')
+          PY
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFile} from 'node:fs/promises';
+          import {randomUUID, randomBytes, createHash} from 'node:crypto';
+          import {hashPassword} from './cloudflare/kt125-access/src/local-auth/password.mjs';
+
+          import {REGISTRY_SCHEMA} from './cloudflare/kt125-access/src/kt126/schema.mjs';
+
+          const main='tpu-plovdiv-kt134-test';
+          const isolated='tpu-plovdiv-kt125-kt134-test';
+          const cf='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/';
+          async function workerApi(path,body){
+            const r=await fetch(cf+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+            const data=await r.json();
+            if(!r.ok||!data.success)throw Error('Cloudflare '+r.status+' '+(data.errors||[]).map(e=>e.code).join(','));
+            return data.result;
+          }
+          const live=(await workerApi('scripts/'+main+'/deployments')).deployments[0].versions.find(v=>v.percentage===100);
+          const baseVersion=await workerApi('workers/'+main+'/versions/'+live.version_id+'?include=modules');
+          const sourceOrigin='https://tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev';
+          const isolatedOrigin='https://'+isolated+'.emilgergov.workers.dev';
+          const serviceNames=new Set(['KT125_NATIVE','KT125_IDENTITY_RPC']);
+          for(const name of serviceNames)assert.ok(baseVersion.bindings.some(b=>b.name===name&&b.service==='tpu-plovdiv-kt125-local-auth'));
+          const bindings=baseVersion.bindings.map(b=>serviceNames.has(b.name)
+            ? {name:b.name,type:'service',service:isolated,...(b.entrypoint?{entrypoint:b.entrypoint}:{})}
+            : {name:b.name,type:'inherit',version_id:live.version_id});
+          const modules=baseVersion.modules.map(m=>m.name===baseVersion.main_module
+            ? {...m,content_base64:Buffer.from(Buffer.from(m.content_base64,'base64').toString('utf8').replaceAll(sourceOrigin,isolatedOrigin)).toString('base64')}
+            : m);
+          const next=await workerApi('workers/'+main+'/versions',{
+            main_module:baseVersion.main_module,bindings,modules,compatibility_date:baseVersion.compatibility_date,
+            compatibility_flags:baseVersion.compatibility_flags||[]
+          });
+          const checked=await workerApi('workers/'+main+'/versions/'+next.id);
+          for(const name of serviceNames)assert.equal(checked.bindings.find(b=>b.name===name)?.service,isolated);
+          const host=next.id.slice(0,8)+'-'+main+'.emilgergov.workers.dev';
+          const origin='https://'+host;
+          console.log('Isolated version prepared from public '+live.version_id);
+          const issuer='https://tpu-plovdiv-kt125-kt134-test.emilgergov.workers.dev/kt125/local-auth';
+          const org='89466537-84d0-41bd-b444-5bbd9e9710f4';
+          const db='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/d1/database/5bf3ea04-44a4-44f9-bf53-1ca5b9708514/query';
+          const auth=process.env.CLOUDFLARE_API_TOKEN;
+          assert.ok(auth,'Cloudflare credential missing');
+          async function query(sql, params) {
+            const response=await fetch(db,{method:'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({sql,params})});
+            const data=await response.json();
+            if (!response.ok||!data.success) throw new Error('D1 query failed: '+response.status+' '+JSON.stringify(data.errors?.map(e=>[e.code,e.message])));
+          }
+
+          for (const statement of REGISTRY_SCHEMA) {
+            assert.match(statement,/^CREATE (?:TABLE|INDEX) IF NOT EXISTS /);
+            await query(statement,[]);
+          }
+          const id=randomUUID(), req=randomUUID(), now=Date.now();
+          const name='kt134-smoke-'+id.slice(0,8), email=name+'@example.invalid';
+          const password=randomBytes(24).toString('base64url');
+          const hash=await hashPassword(password);
+          let accountCreated=false;
+          try {
+            await query("INSERT INTO kt125_users(user_id,organization_id,identity_provider,provider_subject,role,active,created_at_ms,updated_at_ms) VALUES(?,?,?,?,'expert',1,?,?)",[id,org,issuer,id,now,now]);
+            accountCreated=true;
+            await query("INSERT INTO kt125_access_requests(request_id,organization_id,identity_provider,provider_subject,email,display_name,note,status,created_at_ms,updated_at_ms) VALUES(?,?,?,?,?,'KT134 smoke test','','approved',?,?)",[req,org,issuer,id,email,now,now]);
+            await query("INSERT INTO kt125_local_accounts(account_id,organization_id,request_id,username,email,password_hash,display_name,note,state,approved_role,user_id,activated_at_ms,created_at_ms,updated_at_ms) VALUES(?,?,?,?,?,?,'KT134 smoke test','','approved','expert',?,?,?,?)",[id,org,req,name,email,hash,id,now,now,now]);
+            const page=await fetch(origin+'/auth/login');
+            const html=await page.text();
+            const nonce=html.match(/name="kt134_login_csrf" value="([A-Za-z0-9_-]{32})"/)?.[1];
+            const csrf=page.headers.getSetCookie().find(c=>c.startsWith('__Host-kt134_login_csrf='))?.split(';')[0];
+            assert.ok(nonce&&csrf,'Login form nonce missing');
+            const login=await fetch(origin+'/auth/login',{method:'POST',redirect:'manual',headers:{Origin:origin,Cookie:csrf},body:new URLSearchParams({kt134_login_csrf:nonce,username:name,password,account:'',activation:''})});
+            const session=login.headers.getSetCookie().find(c=>c.startsWith('__Host-wow-local='))?.split(';')[0];
+            assert.equal(login.status,303,'Normal sign-in HTTP '+login.status);
+            assert.ok(session,'Normal sign-in did not issue a session');
+            console.log('Normal browser-form sign-in passed');
+
+            const data=await readFile('kt134-live-test.docx');
+            const filename='kt134-live-test.docx';
+            const digest=createHash('sha256').update(data).digest('hex');
+            const metadata={filename,size:data.length,sha256:digest};
+            const testNativeOrigin=new URL(issuer).origin;
+            const registered=await fetch(origin+'/kt134/new-case/register',{method:'POST',headers:{Origin:origin,Cookie:session,'Content-Type':'application/json'},body:JSON.stringify({...metadata,requestKey:randomUUID()})});
+            const receipt=await registered.json();
+            assert.equal(registered.status,201,'Case registration: '+(receipt.error||registered.status));
+            assert.ok(receipt.caseId&&receipt.internalNumber,'Case receipt incomplete');
+            const reopened=await fetch(origin+'/kt134/case-status?caseId='+encodeURIComponent(receipt.caseId),{headers:{Cookie:session}});
+            const record=await reopened.json();
+            assert.equal(reopened.status,200,'Reopen: '+(record.error||reopened.status));
+            assert.equal(record.caseId,receipt.caseId);
+            assert.equal(record.revision,receipt.revision);
+            console.log('Live case registered and reopened with the same ID and revision');
+            async function post(path,payload,contentType='application/json') {
+              const response=await fetch(origin+path,{method:'POST',headers:{Origin:origin,Cookie:session,'Content-Type':contentType},body:contentType==='application/json'?JSON.stringify(payload):payload,signal:AbortSignal.timeout(240000)});
+              const result=await response.json();
+              if(!response.ok) throw new Error(path.replace(receipt.caseId,'[case]')+' HTTP '+response.status+' '+JSON.stringify({error:result.error,status:result.status,phase:result.phase}));
+              return result;
+            }
+            const base='/kt134/new-case/original/'+receipt.caseId;
+            await post(base+'/start',metadata);
+            await post(base+'/part/0',data,'application/octet-stream');
+            await post(base+'/finish',{});
+            console.log('Original stored and upload finalized');
+            const text="СИНТЕТИЧНА ТЕСТОВА ПРЕПИСКА. Възражение срещу писмо по преписка ТЕСТ-134/03.12.2026. Възложителят оспорва непълно описание на обхвата в писмо относно модернизация на съществуващо производствено помещение. Иска преразглеждане и уточнение на изисканата информация. Възражението не заявява ново инвестиционно предложение, нови имоти или промяна на териториалния обхват. Приложение няма.";
+            const stage1=await post('/kt134/new-case/complete-stage1',{caseId:receipt.caseId,sha256:digest,intake:{archive_name:filename,files:[{name:filename,status:'OK'}],document_texts:[{source:filename,text}],dossier_documents:[{file:filename,type:'Възражение',date:'03.12.2026'}],classification:{},subject_candidates:[],all_parcels:[]}});
+            assert.match(stage1.status,/^stage1_(?:already_)?completed$/);
+            console.log('Stage 1 completed with an EG-reviewed leading document');
+            const draft=await post('/kt134/automatic/draft',{caseId:receipt.caseId});
+            assert.equal(draft.status,'draft_ready');
+            assert.ok(draft.stage5&&draft.artifact?.stored===true&&draft.docxBase64);
+            const bytes=Buffer.from(draft.docxBase64,'base64');
+            assert.equal(bytes.subarray(0,2).toString(),'PK');
+            assert.equal(createHash('sha256').update(bytes).digest('hex'),draft.artifact.sha256);
+            const last=await fetch(origin+'/kt134/case-status?caseId='+encodeURIComponent(receipt.caseId),{headers:{Cookie:session}});
+            const lastRecord=await last.json();
+            assert.equal(last.status,200);
+            assert.equal(lastRecord.caseId,receipt.caseId);
+            assert.equal(lastRecord.revision,draft.artifact.verifiedCaseRevision);
+            const idWord=draft.artifact.artifactId;
+            assert.match(idWord,/^[0-9a-f-]{36}$/);
+            const saved=await fetch(isolatedOrigin+'/kt126/registry/'+receipt.caseId+'/artifacts/'+idWord,{headers:{Cookie:session}});
+            assert.equal(saved.status,200,'Saved Word HTTP '+saved.status);
+            assert.equal(createHash('sha256').update(Buffer.from(await saved.arrayBuffer())).digest('hex'),draft.artifact.sha256);
+            console.log('Live Stage 5 and Word persistence passed with authenticated second download');
+          } finally {
+            if(accountCreated) await query('UPDATE kt125_users SET active=0, updated_at_ms=? WHERE user_id=? AND organization_id=?',[Date.now(),id,org]);
+          }
+          JS
