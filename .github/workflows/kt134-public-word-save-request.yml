@@ -82,7 +82,7 @@ jobs:
            assert.match(await response.text(),/<form\b/i);
           }
           const before=await active(auto);
-          assert.equal(before,'fe6fe856-d2dc-473f-94ca-57ab-ed8eb25080d1');
+          assert.equal(before,'fe6fe856-d2dc-473f-94ca-57ab478cdf5a');
           const prior=await deployment(auto);
           const version=await api(auto,'/versions/'+before+'?include=modules',undefined,true);
           const main=version.modules.find(m=>m.name===version.main_module);
