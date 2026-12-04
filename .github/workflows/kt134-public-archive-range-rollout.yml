@@ -1,4 +1,4 @@
-name: Use the completed live archive review for KT134 drafts
+name: Recover failed original page connections
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -56,19 +56,26 @@ jobs:
            return source.replace(anchor,()=>replacement);
           }
           function autoPatch(source){
-           let changed=replaceOnce(source,'function confirmedSources(d, ctx) {','function confirmedSources(d, originalReviews = []) {');
-           changed=replaceOnce(changed,'const c = confirmedSources(d);','const c = confirmedSources(d, originalReviews);');
-           const old='  if (audit.filesExpected && audit.filesExpected !== audit.filesExtracted)\n    err3("KT134_DOSSIER_INCOMPLETE");\n  const reviewNeeded = audit.filesNeedReview > 0 || audit.requiresExpertReview === true;';
-           const next=[
-            '  const priorIntakeIncomplete = !!audit.filesExpected && audit.filesExpected !== audit.filesExtracted;',
-            '  const hasFreshCompleteReview = Array.isArray(originalReviews) && originalReviews.length > 0 && originalReviews.every(document =>',
-            '    Array.isArray(document.author) && Array.isArray(document.reviewer) && document.author.length > 0 &&',
-            '    document.author.length === document.reviewer.length && document.author.every((page, index) =>',
-            '      page.documentId === document.reviewer[index].documentId && page.pageNumber === document.reviewer[index].pageNumber));',
-            '  if (priorIntakeIncomplete && !hasFreshCompleteReview) err3("KT134_DOSSIER_INCOMPLETE");',
-            '  const reviewNeeded = priorIntakeIncomplete || audit.filesNeedReview > 0 || audit.requiresExpertReview === true;'
+           const anchor='const response = await fetchImpl(base + "/kt134/original-page-review", {';
+           const configured='const requestPage = () => fetchImpl(base + "/kt134/original-page-review", {';
+           let changed=replaceOnce(source,anchor,configured);
+           const responseCheck='      if (!response.ok) { await response.body?.cancel().catch(() => {}); invalid("EG_ORIGINAL_PAGE_HTTP_" + response.status); }';
+           const classified=[
+            '      let response;',
+            '      try { response = await requestPage(); } catch(error) {',
+            '        if (error?.code) throw error;',
+            '        const message = String(error?.message || "");',
+            '        if (/subrequests|cpu time|resource limit|memory limit/i.test(message)) invalid("EG_ORIGINAL_PAGE_WORKER_LIMIT");',
+            '        if (!/network|fetch|connection|internal error|service binding|reset|temporar/i.test(message)) invalid("EG_ORIGINAL_PAGE_TRANSPORT_UNAVAILABLE");',
+            '        await new Promise(resolve => setTimeout(resolve, 750));',
+            '        try { response = await requestPage(); } catch (retried) {',
+            '          if (retried?.code) throw retried;',
+            '          invalid("EG_ORIGINAL_PAGE_TRANSPORT_UNAVAILABLE");',
+            '        }',
+            '      }',
+            responseCheck
            ].join('\n');
-           return replaceOnce(changed,old,next);
+           return replaceOnce(changed,responseCheck,classified);
           }
           async function prepare(worker,patch){
            const before=await active(worker);
@@ -113,7 +120,7 @@ jobs:
            assert.match(html,/<form\b/i);
           }
           const items=[await prepare(auto,autoPatch)];
-          assert.equal(items[0].before,'cf40cfb6-1471-4556-91a4-c4ae8d4c6883','An unrelated release has changed the KT134 baseline');
+          assert.equal(items[0].before,'b09dbce2-6f4e-4a8f-98f6-8bc6d4864eaf','An unrelated release has changed the KT134 baseline');
           const next=await Promise.all(items.map(upload));
           const deployed=[];
           try{
