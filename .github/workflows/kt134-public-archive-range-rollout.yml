@@ -1,4 +1,4 @@
-name: Publish archive fix from the active release builds
+name: Publish archive fix on exact active Worker modules
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -9,39 +9,11 @@ concurrency: wow-public-worker-rollout
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 2a9d0bbf2e4f55c902334765bfbfda76a8f81cfc
-          path: baseline-native
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: 904c7f9543c1560f719cea8cb050e8be1d19b204
-          path: baseline-auto
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Rebuild the recorded public releases
-        run: |
-          npm ci --prefix baseline-native/cloudflare/kt125-access
-          (
-            cd baseline-native
-            cloudflare/kt125-access/node_modules/.bin/esbuild cloudflare/kt125-access/release/native-entry.mjs --bundle --platform=neutral --format=esm --target=es2022 '--external:node:*' '--external:cloudflare:*' --outfile=dist/kt131-public-native.mjs
-          )
-          (
-            cd baseline-auto
-            npm install --no-save --ignore-scripts --no-audit --no-fund fflate@0.8.2 pdf-lib@1.17.1 bmp-js@0.1.0 utif@3.1.0 fast-png@6.4.0 https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
-            node kt134-auto/kt134-build-acceptance-package.mjs
-            cd kt134-auto
-            npx --yes wrangler@4.170.0 deploy --config wrangler.auth-bridge.toml --dry-run --outdir "$RUNNER_TEMP/kt134-baseline"
-          )
-      - name: Publish and verify the paired archive fix
-        env:
-          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
+      - run: |
           node --input-type=module <<'JS'
           const rangeReader="async function getSourcePartRange(args,first,count){\n if(!Number.isSafeInteger(first)||first<0||!Number.isSafeInteger(count)||count<1||count>16)return {status:400};\n const file=await sourceInfo(args);\n if(!file?.complete)return {status:403};\n if(first+count>file.parts)return {status:416};\n const {results}=await args.db.prepare('SELECT part,bytes FROM kt126_chunks WHERE case_id=? AND source_id=? AND part>=? AND part<? ORDER BY part').bind(args.caseId,source(args),first,first+count).all();\n if(!Array.isArray(results)||results.length!==count)return {status:409};\n const bytes=new Uint8Array(Math.min(file.size,(first+count)*CHUNK)-first*CHUNK);\n let offset=0;\n for(const [index,row] of results.entries()){\n   const part=first+index;\n   if(row.part!==part||row.bytes==null)return {status:409};\n   const chunk=row.bytes instanceof Uint8Array?row.bytes:new Uint8Array(row.bytes);\n   const length=part===file.parts-1?file.size-part*CHUNK:CHUNK;\n   if(chunk.byteLength!==length)return {status:409};\n   bytes.set(chunk,offset);\n   offset+=length;\n }\n return {status:200,bytes};\n}";
           const rangeClient="function createKt134NativeOriginalReader({nativeFetch}={}){\n const NATIVE='https://tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev';\n const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;\n const problem=code=>{const error=new Error(code);error.code=code;throw error};\n if(typeof nativeFetch!=='function')problem('KT125_NATIVE_SERVICE_REQUIRED');\n return async function readOriginals({request,caseId}={}){\n  if(!(request instanceof Request)||!UUID.test(caseId||''))problem('KT134_INVALID_ORIGINAL_ROUTE');\n  const cookie=request.headers.get('cookie')||'';\n  if(!cookie||cookie.length>8000)problem('KT125_LOGIN_REQUIRED');\n  const root=NATIVE+'/kt126/registry/'+caseId;\n  async function get(path,accept){\n   const response=await nativeFetch(new Request(root+path,{\n    method:'GET',redirect:'manual',headers:{Accept:accept,Cookie:cookie}\n   }));\n   if([401,403].includes(response.status)||response.status>=300&&response.status<400)\n    problem('KT125_CASE_ACCESS_DENIED');\n   if(!response.ok)problem('KT126_ORIGINAL_READ_FAILED');\n   if(response.headers.get('content-type')?.split(';')[0].trim()!==accept)\n    problem('KT126_ORIGINAL_RESPONSE_TYPE');\n   return response;\n  }\n  const listing=await (await get('/attachments','application/json')).json();\n  if(!Array.isArray(listing.items)||!listing.items.length)problem('KT126_ORIGINAL_LIST_UNAVAILABLE');\n  const seen=new Set();\n  const sources=[];\n  for(const entry of listing.items){\n   const {source_id:id,filename,size,sha256,parts,complete}=entry||{};\n   if(id!=='original'&&!UUID.test(id||'')||seen.has(id)||typeof filename!=='string'||\n      !filename.trim()||!Number.isSafeInteger(size)||size<=0||\n      !Number.isSafeInteger(parts)||parts<1||parts>size||\n      !/^[a-f0-9]{64}$/.test(sha256||''))problem('KT126_ORIGINAL_METADATA_INVALID');\n   seen.add(id);\n   const isComplete=complete===1||complete===true;\n   sources.push({id,filename,size,sha256,complete:isComplete,async read(){\n    if(!isComplete)problem('KT126_ORIGINAL_INCOMPLETE');\n    const data=new Uint8Array(size);\n    const base=id==='original'?'/source':'/source/'+id;\n    let offset=0;\n    for(let i=0;i<parts;){\n     const count=Math.min(16,parts-i);\n     const response=await get(base+'/part/'+i+'?count='+count,'application/octet-stream');\n     if(response.headers.get('X-KT126-Part-Count')!==String(count))problem('KT126_ORIGINAL_PART_RANGE_UNCONFIRMED');\n     const part=new Uint8Array(await response.arrayBuffer());\n     if(!part.length||part.length>size-offset)problem('KT126_ORIGINAL_SIZE_MISMATCH');\n     data.set(part,offset);\n     offset+=part.length;\n     i+=count;\n    }\n    const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',data))]\n     .map(byte=>byte.toString(16).padStart(2,'0')).join('');\n    if(offset!==size||sha256!==digest)problem('KT126_ORIGINAL_CHECKSUM_MISMATCH');\n    return data;\n   }});\n  }\n  return sources;\n };\n}\n\n/** Expand one original at a time, keeping archive entry provenance. */";
@@ -55,11 +27,11 @@ jobs:
           const auto='tpu-plovdiv-kt134-test';
           const token=process.env.CF_TOKEN?.trim();
           assert.ok(token,'Production Workers credential unavailable');
-          async function request(worker, path='', body) {
-           const response=await fetch(root+worker+path,{
+          async function request(worker, path='', body, beta=false) {
+           const response=await fetch((beta?root.replace('/scripts/','/workers/'):root)+worker+path,{
             method:body?'POST':'GET',signal:AbortSignal.timeout(60000),
-            headers:{Authorization:'Bearer '+token,...(body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{})},
-            body:body instanceof FormData?body:body?JSON.stringify(body):undefined
+            headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},
+            body:body?JSON.stringify(body):undefined
            });
            if(!response.ok){
             const payload=await response.json().catch(()=>({}));
@@ -112,50 +84,34 @@ jobs:
           }
           async function prepare(worker,patch){
            const before=await active(worker);
-           const nativeTarget=worker===native;
-           const expected=nativeTarget?'447c1bde-3751-4dc0-a516-9c1f1c40ee29':'efcd20be-568c-4eab-bbd2-dd18bf08d5da';
-           assert.equal(before,expected,worker+' no longer points at the recorded build');
+          
            const prior=await deployment(worker);
-           const version=await api(worker,'/versions/'+before);
-           let entry,assets=[];
-           if(nativeTarget){
-            entry={name:'worker.mjs',type:'application/javascript+module',source:readFileSync('baseline-native/dist/kt131-public-native.mjs','utf8')};
-           }else{
-            const path=join(process.env.RUNNER_TEMP,'kt134-baseline');
-            const files=readdirSync(path,{recursive:true}).filter(file=>!file.endsWith('.map')&&!file.endsWith('README.md'));
-            const mains=files.filter(file=>basename(file)==='kt134-kt125-bridge-staging-worker.js'||basename(file)==='kt134-kt125-bridge-staging-worker.mjs');
-            assert.equal(mains.length,1,'Missing historical bridge entry');
-            entry={name:mains[0],type:'application/javascript+module',source:readFileSync(join(path,mains[0]),'utf8')};
-            assets=files.filter(file=>/\.(html|docx)$/.test(file)).map(name=>({
-             name,content_type:name.endsWith('.html')?'text/plain':'application/octet-stream',
-             content_base64:readFileSync(join(path,name)).toString('base64')
-            }));
-            assert.ok(assets.some(asset=>asset.name.endsWith('.docx')));
-            assert.ok(assets.some(asset=>asset.name.endsWith('.html')));
-           }
-           const source=patch(entry.source);
+           const version=await api(worker,'/versions/'+before+'?include=modules',undefined,true);
+           assert.equal(version.id,before);
+           assert.ok(version.modules?.length>0,worker+' has no version source');
+           const main=version.modules.find(module=>module.name===version.main_module);
+           assert.ok(main?.content_base64,worker+' entry module unavailable');
+           const source=patch(Buffer.from(main.content_base64,'base64').toString('utf8'));
            const file='/tmp/'+worker+'.mjs';
            writeFileSync(file,source);
            execFileSync(process.execPath,['--check',file],{stdio:['ignore','ignore','pipe']});
-           return {worker,before,prior,version,assets,entry:{...entry,source},changed:source!==entry.source};
+           return {worker,before,prior,version,source,changed:source!==Buffer.from(main.content_base64,'base64').toString('utf8')};
           }
-          
           async function upload(item){
            if(!item.changed)return item.before;
-           const {worker,before,entry,version,assets}=item;
-           const runtime=version.resources.script_runtime;
-           const bindings=version.resources.bindings.map(({name})=>({name,type:'inherit',version_id:before}));
-           assert.ok(runtime?.compatibility_date);
-           const form=new FormData();
-           const metadata={main_module:entry.name,bindings,compatibility_date:runtime.compatibility_date,
-            compatibility_flags:runtime.compatibility_flags||[]};
-           form.set('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');
-           form.set(entry.name,new Blob([entry.source],{type:entry.type}),entry.name);
-           for(const asset of assets)form.set(asset.name,new Blob([Buffer.from(asset.content_base64,'base64')],{type:asset.content_type}),basename(asset.name));
-           const next=await api(worker,'/versions?bindings_inherit=strict',form);
-           const uploaded=await api(worker,'/versions/'+next.id);
-           const shape=bindings=>bindings.map(({name,type})=>name+':'+type).sort();
-           assert.deepEqual(shape(uploaded.resources.bindings),shape(version.resources.bindings));
+           const {worker,before,version,source}=item;
+           const bindings=version.bindings.map(({name})=>({name,type:'inherit',version_id:before}));
+           assert.ok(version.compatibility_date);
+           const payload={main_module:version.main_module,bindings,
+            compatibility_date:version.compatibility_date,compatibility_flags:version.compatibility_flags||[],
+            modules:version.modules.map(({name,content_type,content_base64})=>({name,content_type,
+             content_base64:name===version.main_module?Buffer.from(source).toString('base64'):content_base64
+            }))};
+           if(version.limits)payload.limits=version.limits;
+           const next=await api(worker,'/versions',payload,true);
+           const uploaded=await api(worker,'/versions/'+next.id,undefined,true);
+           const shape=list=>list.map(({name,type})=>name+':'+type).sort();
+           assert.deepEqual(shape(uploaded.bindings),shape(version.bindings));
            return next.id;
           }
           async function activate(worker,id,zero=[]){
@@ -169,7 +125,7 @@ jobs:
            assert.match(html,/<form\b/i);
           }
           const items=await Promise.all([prepare(native,nativePatch),prepare(auto,autoPatch)]);
-          const nativeBinding=items[1].version.resources.bindings.find(binding=>binding.name==='KT125_NATIVE');
+          const nativeBinding=items[1].version.bindings.find(binding=>binding.name==='KT125_NATIVE');
           assert.equal(nativeBinding?.service,native,'Public KT134 must target public KT125');
           const next=await Promise.all(items.map(upload));
           const deployed=[];
