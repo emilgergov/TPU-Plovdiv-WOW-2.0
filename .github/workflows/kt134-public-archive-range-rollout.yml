@@ -137,6 +137,13 @@ jobs:
              const response=await request(worker,suffix);
              const raw=Buffer.from(await response.arrayBuffer());
              const {createHash}=await import('node:crypto');
+             if(response.headers.get('content-type')?.includes('application/json')){
+              const data=JSON.parse(raw);
+              console.log('version payload fields',Object.keys(data),Object.keys(data.result||{}),Object.keys(data.result?.resources||{}));
+             }else{
+              const identity=response.headers.get('etag')?.replace(/^W\/|"/g,'');
+              console.log('identity',worker,suffix,identity===version.resources.script?.etag?.replace(/^W\/|"/g,''),identity?.slice(0,12),version.resources.script?.etag?.slice(0,12));
+             }
              const digest=createHash('sha256').update(raw).digest('hex');
              console.log(worker, suffix || 'script', response.status, response.headers.get('content-type'), 'headers', [...response.headers.keys()].filter(k=>/version|etag|digest/.test(k)).join(','), 'body hash',digest);
             }catch(error){console.log(error.message);}
