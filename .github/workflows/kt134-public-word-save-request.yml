@@ -1,4 +1,4 @@
-name: Localize the automatic screen file picker
+name: Harmonize only the native file chooser colors
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -92,22 +92,12 @@ jobs:
           assert.equal(assets.length,1);
           const [asset]=assets;
           const original=Buffer.from(asset.content_base64,'base64').toString('utf8');
-          const native=original.match(/<input id="kt134-new-file"[^>]*>/g);
-          assert.equal(native?.length,1);
-          const [control]=native;
-          const picker='<span class="kt134-file-picker">'+control+'<span aria-hidden="true">Избери файл</span></span>';
-          const css=[
-           '.kt134-file-picker{display:contents}.kt134-file-picker>span{display:none}',
-           'html.kt134-embedded .kt134-file-picker{position:relative;display:flex;align-items:center;padding:3px 6px;min-height:32px;background:#164432;border:1px solid #b49b62;border-radius:8px;cursor:pointer}',
-           'html.kt134-embedded .kt134-file-picker:focus-within{outline:2px solid #ffdfa0;outline-offset:2px}',
-           'html.kt134-embedded .kt134-file-picker>span{display:inline-block;background:linear-gradient(#ffe8a6,#c69642);color:#182216;border:1px solid #e8c67b;border-radius:5px;padding:3px 9px;font:700 12px system-ui}',
-           'html.kt134-embedded .kt134-file-picker>input#kt134-new-file{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;z-index:1}',
-           'html.kt134-embedded .kt134-file-picker:has(input:disabled){opacity:.6;cursor:default}'
-          ].join('\n');
+          const css='html.kt134-embedded .kt134-unified .kt134-choice input#kt134-new-file::file-selector-button{background:#234c38!important;color:#f5e4bd!important;border-color:#ac9159!important}';
           const anchor='</style><script>';
           assert.equal(original.split(anchor).length,2);
-          const source=original.replace(control,()=>picker).replace(anchor,()=>css+anchor);
-          assert.equal(source.replace(picker,()=>control).replace(css,''),original,'Only file picker presentation may change');
+          assert.equal(original.match(/<input id="kt134-new-file"[^>]*>/g)?.length,1);
+          const source=original.replace(anchor,()=>css+anchor);
+          assert.equal(source.replace(css,''),original,'Only native file chooser colors may change');
           const item={worker:auto,before,prior,version,source,asset,changed:true};
           const origin='https://'+auto+'.emilgergov.workers.dev';
           async function read(path){
@@ -142,7 +132,7 @@ jobs:
             assert.ok(received,module.name);
             assert.equal(received.content_base64,module.name===asset.name?Buffer.from(source).toString('base64'):module.content_base64,module.name);
            }
-           console.log('KT134_BG_FILE_PICKER_LIVE '+next);
+           console.log('KT134_FILE_CHOOSER_COLOR_LIVE '+next);
           }catch(error){
            if(await active(auto)===next)await activate(auto,before,prior.filter(v=>v.percentage===0));
            throw error;
