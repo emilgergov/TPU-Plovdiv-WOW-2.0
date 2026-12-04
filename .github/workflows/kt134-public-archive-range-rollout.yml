@@ -1,4 +1,4 @@
-name: Reduce EG page encoding resource use
+name: Retry transient failures reading the public archive
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -21,7 +21,7 @@ jobs:
           import {execFileSync} from 'node:child_process';
           
           const root='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/scripts/';
-          const auto='tpu-plovdiv-kt134-eg-test';
+          const auto='tpu-plovdiv-kt134-test';
           const token=process.env.CF_TOKEN?.trim();
           assert.ok(token,'Production Workers credential unavailable');
           async function request(worker, path='', body, beta=false) {
@@ -56,15 +56,19 @@ jobs:
            return source.replace(anchor,()=>replacement);
           }
           function autoPatch(source){
-           const handler=source.match(/^async function handleKt134OriginalPage\([\s\S]*?^\}/m)?.[0];
-           assert.ok(handler,'EG original page handler missing');
-           const encoding=handler.match(/    const chunks = \[\];\n[\s\S]+?    const dataUrl = [^\n]+;/)?.[0];
-           assert.ok(encoding&&encoding.includes('String.fromCharCode')&&encoding.includes('btoa'),'Unexpected page encoding');
-           const names=encoding.match(/(\w+)\.subarray\(/)?.[1];
-           assert.ok(names);
-           const optimized='    const dataUrl = "data:" + media + ";base64," + EGPageBuffer.from('+names+'.buffer,'+names+'.byteOffset,'+names+'.byteLength).toString("base64");';
-           const rewritten=replaceOnce(source,handler,replaceOnce(handler,encoding,optimized));
-           return 'import { Buffer as EGPageBuffer } from "node:buffer";\n'+rewritten;
+           const anchor='   const response=await nativeFetch(new Request(root+path,{\n    method:\'GET\',redirect:\'manual\',headers:{Accept:accept,Cookie:cookie,...(count===undefined?{}:{\'X-KT126-Read-Count\':String(count)})}\n   }));';
+           const next=[
+            '   let response;',
+            '   for(let attempt=0;attempt<3;attempt++){',
+            '    response=await nativeFetch(new Request(root+path,{',
+            "     method:'GET',redirect:'manual',headers:{Accept:accept,Cookie:cookie,...(count===undefined?{}:{'X-KT126-Read-Count':String(count)})}",
+            '    }));',
+            '    if(![502,503,504].includes(response.status)||attempt===2)break;',
+            '    await response.body?.cancel().catch(()=>{});',
+            '    await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));',
+            '   }'
+           ].join('\n');
+           return replaceOnce(source,anchor,next);
           }
           async function prepare(worker,patch){
            const before=await active(worker);
@@ -87,7 +91,7 @@ jobs:
            const bindings=version.bindings.map(({name})=>({name,type:'inherit',version_id:before}));
            assert.ok(version.compatibility_date);
            const payload={main_module:version.main_module,bindings,
-            compatibility_date:version.compatibility_date,compatibility_flags:[...new Set([...(version.compatibility_flags||[]),'nodejs_compat'])],
+            compatibility_date:version.compatibility_date,compatibility_flags:version.compatibility_flags||[],
             modules:version.modules.map(({name,content_type,content_base64})=>({name,content_type,
              content_base64:name===version.main_module?Buffer.from(source).toString('base64'):content_base64
             }))};
@@ -103,14 +107,12 @@ jobs:
            assert.equal(await active(worker),id);
           }
           async function checkLogin(worker){
-           const response=await fetch('https://'+worker+'.emilgergov.workers.dev/health',{redirect:'manual',signal:AbortSignal.timeout(15000)});
+           const response=await fetch('https://'+worker+'.emilgergov.workers.dev/auth/login',{redirect:'manual',signal:AbortSignal.timeout(15000)});
            assert.equal(response.status,200,worker+' login');
-           const health=await response.json();
-           assert.equal(health.apiKeyConfigured,true);
-           assert.equal(health.aiGenerationEnabled,true);
+           assert.match(await response.text(),/<form\b/i);
           }
           const items=[await prepare(auto,autoPatch)];
-          assert.equal(items[0].before,'26c06a56-9280-4e92-9c51-1348aa07b0e5','An unrelated release has changed the KT134 baseline');
+          assert.equal(items[0].before,'1d7938ec-56b4-49b4-bfb9-8e0a7d736637','An unrelated release has changed the KT134 baseline');
           const next=await Promise.all(items.map(upload));
           const deployed=[];
           try{
