@@ -109,7 +109,7 @@ test('progress stream fails closed on bad origin with no EG calls',async()=>{
 test('no authenticated native session never enters EG',async()=>{
  const calls=[];
  const r=await handler({nativeStatus:403,egCalls:calls})(req());
- assert.equal(r.status,422);assert.equal((await r.json()).error,'KT125_CASE_ACCESS_DENIED');
+ assert.equal(r.status,403);assert.equal((await r.json()).error,'KT125_CASE_ACCESS_DENIED');
  assert.equal(calls.length,0);
 });
 test('unconfirmed Stage2 subject must fail before EG',async()=>{
