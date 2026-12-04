@@ -1,4 +1,4 @@
-name: Join the login card and smooth the profile narration
+name: Unify the login card and frame the dashboard with the Plovdiv panorama
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -62,7 +62,7 @@ jobs:
            const payload={main_module:version.main_module,bindings,
             compatibility_date:version.compatibility_date,compatibility_flags:version.compatibility_flags||[],
             modules:version.modules.map(({name,content_type,content_base64})=>({name,content_type,
-             content_base64:name===asset.name?Buffer.from(source).toString('base64'):content_base64
+             content_base64:name===asset.name?Buffer.from(source).toString('base64'):name===dashboard.name?Buffer.from(dashboardSource).toString('base64'):content_base64
             }))};
            if(version.limits)payload.limits=version.limits;
            const next=await api(worker,'/versions',payload,true);
@@ -85,25 +85,30 @@ jobs:
            assert.match(await response.text(),/<form\b/i);
           }
           const before=await active(auto);
-          assert.equal(before,'63c223fe-3b1a-4a36-808b-5ad5a95d51c1');
+          assert.equal(before,'0b34bd6c-e4c6-4cd6-b7f0-27061d56328c');
           const prior=await deployment(auto);
           const version=await api(auto,'/versions/'+before+'?include=modules',undefined,true);
           const asset=version.modules.find(m=>m.name===version.main_module);
-          const original=Buffer.from(asset.content_base64,'base64').toString('utf8');
+          const dashboard=version.modules.find(m=>m.name.endsWith('-KT134_CINEMATIC_DASHBOARD_PREVIEW.html'));
+          assert.ok(asset&&dashboard);
+          const decode=m=>Buffer.from(m.content_base64,'base64').toString('utf8');
+          const original=decode(asset);
+          const baseDash=decode(dashboard);
+          const loginCSS="/* Seamless cinematic login frame */\nbody.auth-page.auth-page{display:flex!important;flex-direction:column!important;gap:0!important;align-items:flex-end!important;padding-top:clamp(38px,12vh,130px)!important;box-sizing:border-box}\nbody.auth-page.auth-page>header,body.auth-page.auth-page>main{flex:0 0 auto!important;margin-top:0!important;margin-bottom:0!important;box-sizing:border-box!important}\nbody.auth-page.auth-page>header{border-radius:17px 17px 0 0!important;border-bottom:0!important;background:#14372b!important;box-shadow:none!important}\nbody.auth-page.auth-page>main .auth{border-radius:0 0 17px 17px!important;border-top:0!important;background:linear-gradient(180deg,#14372b,#0b281e)!important;box-shadow:none!important;margin:0!important}\n@media(max-width:640px){body.auth-page.auth-page{padding-top:32px!important;align-items:center!important}body.auth-page.auth-page>header,body.auth-page.auth-page>main{margin-inline:auto!important}}\n";
+          const dashCSS="/* WOW dashboard gold frames */\n.main:not(:has(#auto[open])){max-width:1280px;width:calc(100% - 44px);margin:24px auto 44px;padding:clamp(16px,2.4vw,32px);border:1px solid #ad8b4e;border-radius:20px;background:radial-gradient(ellipse at 86% 0%,#31513a60,transparent 58%),linear-gradient(150deg,#14372a,#0a241b 72%);box-shadow:0 20px 55px #031711a3,inset 0 0 0 4px #d5ab5420}\n.main:not(:has(#auto[open]))>.intro{padding:21px 24px;margin:0 0 20px;border:1px solid #a68b55;border-radius:13px;background:linear-gradient(108deg,#123529,#224b34 70%,#1d3f30);box-shadow:inset 0 0 0 3px #ddbb7317}\n.main:not(:has(#auto[open]))>.intro h1{font:700 clamp(27px,3vw,40px)/1.13 Georgia,serif;color:#ffdfa0}\n.main:not(:has(#auto[open]))>.intro p{font-size:14px;color:#eddfbd}\n.main:not(:has(#auto[open]))>.grid{padding:8px;margin:9px 0 15px;border:1px solid #9a7f4b;border-radius:17px;background:#08241b80}\n.main:not(:has(#auto[open]))>.grid>.stage{border-color:#b69858;border-radius:13px}\n.main:not(:has(#auto[open]))>.grid>.stage:first-child{border-color:#f0ca7a}\n.main:not(:has(#auto[open])) details{border-color:#aa8b52}\n.main:not(:has(#auto[open])) #auto>summary{color:#ffe0a2;background:linear-gradient(95deg,#57452575,#173f2c 52%,#214932);font-size:16px}\n@media(max-width:600px){.main:not(:has(#auto[open])){width:calc(100% - 22px);margin-top:12px;padding:11px}.main:not(:has(#auto[open]))>.intro{padding:13px}.main:not(:has(#auto[open]))>.grid{padding:5px}}\nbody:has(.main):not(:has(#auto[open])){background:linear-gradient(180deg,#071d17a6 0%,#071d17bb 44%,#071e17e8 100%),linear-gradient(95deg,#071d17ae,transparent 65%),url('__WOW_PANORAMA__') center 53%/cover fixed!important}\n@media(max-width:640px){body:has(.main):not(:has(#auto[open])){background-attachment:scroll!important}}\n";
+          const panorama=original.match(/var panorama = "(data:image\/webp;base64,[A-Za-z0-9+/=]+)";/)?.[1];
+          assert.ok(panorama,'Existing panorama unavailable');
           const loginAnchor='/* Approved cinematic sign-in presentation */';
-          const profileAnchor='/* Approved cinematic profile presentation */';
-          for(const anchor of [loginAnchor,profileAnchor])assert.equal(original.split(anchor).length,2);
-          const loginCSS="\n/* Joined cinematic sign-in card */\nbody.auth-page{display:flex!important;flex-direction:column;justify-content:flex-start!important;box-sizing:border-box;padding-top:clamp(38px,10vh,115px)!important}\nbody.auth-page>header{margin-top:0!important;margin-bottom:0!important}\nbody.auth-page>main{margin-top:0!important;margin-bottom:25px!important}\n@media(max-width:640px){body.auth-page{padding-top:32px!important}body.auth-page>header{margin-top:0!important}}\n";
-          const profileCSS='/* Contiguous profile narration */\n.wow-profile-typed .word{animation:wow-letter .10s steps(1,end) both;animation-delay:calc(var(--letter) * 18ms)}\n.wow-profile-typed .letter{animation:none}\n@media(prefers-reduced-motion:reduce){.wow-profile-typed .word{animation:none}}\n';
-          const loginStyle=JSON.stringify(loginCSS).slice(1,-1);
-          const profileStyle=JSON.stringify(profileCSS).slice(1,-1);
-          const word=/<span class=\\"word\\">(?=<span class=\\"letter\\" style=\\"--letter:(\d+)\\">)/g;
-          const instances=[...original.matchAll(word)];
-          assert.ok(instances.length>15&&instances.length<50,'Unexpected affected word count');
-          let source=original.replace(loginAnchor,()=>loginAnchor+loginStyle).replace(profileAnchor,()=>profileAnchor+profileStyle);
-          source=source.replace(word,(_,ordinal)=>'<span class=\\"word\\" style=\\"--letter:'+ordinal+'\\">');
-          assert.equal(source.replace(loginStyle,'').replace(profileStyle,'').replace(/<span class=\\"word\\" style=\\"--letter:\d+\\">/g,'<span class=\\"word\\">'),original,'Only layout and word reveal markup may change');
-          const file='/tmp/kt134-entry-polish.mjs';
+          const dashAnchor='</head>';
+          assert.equal(original.split(loginAnchor).length,2);
+          assert.equal(baseDash.split(dashAnchor).length,2);
+          const injectedLogin=JSON.stringify(loginCSS).slice(1,-1);
+          const injectedDash='<style>'+dashCSS.replace('__WOW_PANORAMA__',panorama)+'</style>';
+          const source=original.replace(loginAnchor,()=>loginAnchor+injectedLogin);
+          const dashboardSource=baseDash.replace(dashAnchor,()=>injectedDash+dashAnchor);
+          assert.equal(source.replace(injectedLogin,''),original);
+          assert.equal(dashboardSource.replace(injectedDash,''),baseDash);
+          const file='/tmp/kt134-dashboard-frame.mjs';
           writeFileSync(file,source);
           execFileSync(process.execPath,['--check',file],{stdio:['ignore','ignore','pipe']});
           const item={worker:auto,before,prior,version,source,asset,changed:true};
@@ -121,6 +126,9 @@ jobs:
           assert.equal(oldClassic.status,303);
           assert.equal(oldLogin.status,200);
           const formContract=html=>[...html.matchAll(/<form\b[^>]*>|<(?:input|button)\b[^>]*>/gi)].map(x=>x[0].replace(/\bvalue=(["']).*?\1/gi,'value=""'));
+          const dashboardPath='/kt134/dashboard?preview=cinematic';
+          const oldDashboard=await read(dashboardPath);
+          assert.equal(oldDashboard.status,200);
           const next=await upload(item);
           assert.equal(await active(auto),before);
           try{
@@ -128,24 +136,33 @@ jobs:
            let currentLogin;
            for(let attempt=0;attempt<15;attempt++){
             currentLogin=await read(loginPath+'&verify='+next+'-'+attempt);
-            if(currentLogin.status===200&&currentLogin.body.includes('Joined cinematic sign-in card'))break;
+            if(currentLogin.status===200&&currentLogin.body.includes('Seamless cinematic login frame'))break;
             await new Promise(resolve=>setTimeout(resolve,2000));
            }
-           assert.ok(currentLogin.body.includes('Joined cinematic sign-in card'));
+           assert.ok(currentLogin.body.includes('Seamless cinematic login frame'));
            assert.deepEqual(formContract(currentLogin.body),formContract(oldLogin.body));
            const [newAuto,newProfile,newClassic]=await Promise.all([automatic,...guarded].map(read));
            assert.deepEqual(newAuto,oldAuto);
            assert.deepEqual(newProfile,oldProfile);
            assert.deepEqual(newClassic,oldClassic);
+           let liveDashboard;
+           for(let attempt=0;attempt<15;attempt++){
+            liveDashboard=await read(dashboardPath+'&verify='+next+'-'+attempt);
+            if(liveDashboard.body.includes(injectedDash))break;
+            await new Promise(resolve=>setTimeout(resolve,2000));
+           }
+           assert.equal(liveDashboard.status,200);
+           assert.ok(liveDashboard.body.includes(injectedDash),'Dashboard style not served');
+           assert.ok(liveDashboard.body.replace(injectedDash,'')===oldDashboard.body,'Dashboard behavior changed');
            const uploaded=await api(auto,'/versions/'+next+'?include=modules',undefined,true);
            assert.equal(uploaded.main_module,version.main_module);
            assert.equal(uploaded.modules.length,version.modules.length);
            for(const module of version.modules){
             const received=uploaded.modules.find(m=>m.name===module.name);
             assert.ok(received,module.name);
-            assert.equal(received.content_base64,module.name===asset.name?Buffer.from(source).toString('base64'):module.content_base64,module.name);
+            assert.equal(received.content_base64,module.name===asset.name?Buffer.from(source).toString('base64'):module.name===dashboard.name?Buffer.from(dashboardSource).toString('base64'):module.content_base64,module.name);
            }
-           console.log('KT134_ENTRY_POLISH_LIVE '+next);
+           console.log('KT134_FRAMES_AND_PANORAMA_LIVE '+next);
           }catch(error){
            if(await active(auto)===next)await activate(auto,before,prior.filter(v=>v.percentage===0&&v.version_id!==before));
            throw error;
