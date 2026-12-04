@@ -20,6 +20,8 @@ jobs:
           node-version: '22'
       - run: npm ci --prefix cloudflare/kt125-access --ignore-scripts --no-audit --no-fund
       - run: node --test cloudflare/kt125-access/test/kt126-registry.test.mjs
+      - name: Check archive range handler
+        run: node --check cloudflare/kt125-access/src/kt126/http.mjs
       - name: Bundle and deploy the isolated Worker
         shell: bash
         run: |
