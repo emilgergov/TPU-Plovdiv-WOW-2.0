@@ -110,12 +110,15 @@ export function createKt134NativeOriginalReader({nativeFetch}={}){
     const data=new Uint8Array(size);
     const base=id==='original'?'/source':'/source/'+id;
     let offset=0;
-    for(let i=0;i<parts;i++){
-     const response=await get(base+'/part/'+i,'application/octet-stream');
+    for(let i=0;i<parts;){
+     const count=Math.min(16,parts-i);
+     const response=await get(base+'/part/'+i+'?count='+count,'application/octet-stream');
+     if(response.headers.get('X-KT126-Part-Count')!==String(count))problem('KT126_ORIGINAL_PART_RANGE_UNCONFIRMED');
      const part=new Uint8Array(await response.arrayBuffer());
      if(!part.length||part.length>size-offset)problem('KT126_ORIGINAL_SIZE_MISMATCH');
      data.set(part,offset);
      offset+=part.length;
+     i+=count;
     }
     const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',data))]
      .map(byte=>byte.toString(16).padStart(2,'0')).join('');
