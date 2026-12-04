@@ -45,7 +45,7 @@ jobs:
           }
           async function active(worker){
            const result=await api(worker,'/deployments');
-           const versions=result.deployments[0].versions;
+           const versions=result.deployments[0].versions.filter(version=>version.percentage>0);
            assert.equal(versions.length,1,worker+' has a split deployment');
            assert.equal(versions[0].percentage,100);
            return versions[0].version_id;
