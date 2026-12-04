@@ -1,9 +1,10 @@
 name: KT134 complete protected automatic route tests
 on:
   push:
-    branches: [kt134-auto-mode-isolated]
+    branches: [kt134-auto-mode-isolated, work/kt134-explicit-stage5-action]
     paths:
       - 'kt134-auto/kt134-native-automatic-route.mjs'
+      - 'kt134-auto/kt134-native-original-transport.mjs'
       - 'kt134-auto/kt134-native-automatic-route.test.mjs'
       - 'kt134-auto/KT134_PROTECTED_INTEGRATION_UI.html'
       - '.github/workflows/kt134-native-automatic-route-ci.yml'
@@ -21,6 +22,7 @@ jobs:
       - name: Run complete native case to EG reviewer to Word contract
         run: |
           node --check kt134-auto/kt134-native-automatic-route.mjs
+          node --check kt134-auto/kt134-native-original-transport.mjs
           node --test kt134-auto/kt134-native-automatic-route.test.mjs
           node --test kt134-auto/kt134-official-word-builder.test.mjs
           node --test kt134-auto/kt134-native-case-http.test.mjs
