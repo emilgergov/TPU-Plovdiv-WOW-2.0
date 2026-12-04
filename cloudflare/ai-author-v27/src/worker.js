@@ -1187,7 +1187,8 @@ const STAGE5_COMPLAINT_INSTRUCTIONS = [
 ].join(" ");
 
 async function reviewStage5Body(env,{body,panelId,title,action,evidence,signal}){
- const fallback=(reason)=>({body,status:reason,notes:["Word съдържа черновата на ЕГ Автора. Редакционният преглед не е приложен ("+reason+")."]});
+ const fallback=(reason)=>({body,status:reason,actionIncluded:null,notes:["Word съдържа черновата на ЕГ Автора. Редакционният преглед не е приложен ("+reason+")."]});
+ const checkAction=evidence.automatic===true&&Boolean(action);
  try{
   const deadline=AbortSignal.timeout(15000);
   const response=await fetch("https://api.openai.com/v1/responses",{
@@ -1196,8 +1197,8 @@ async function reviewStage5Body(env,{body,panelId,title,action,evidence,signal})
    body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",
     ...(env.KT134_STAGE45_MODEL==="gpt-6.2-sol"?{reasoning:{effort:"low"}}:{}),store:false,max_output_tokens:4500,
     text:{format:{type:"json_schema",name:"stage5_editorial_review",strict:true,schema:{
-     type:"object",properties:{body:{type:"string"},notes:{type:"array",items:{type:"string"}}},
-     required:["body","notes"],additionalProperties:false
+     type:"object",properties:{body:{type:"string"},notes:{type:"array",items:{type:"string"}},...(checkAction?{actionIncluded:{type:"boolean"}}:{})},
+     required:["body","notes",...(checkAction?["actionIncluded"]:[])],additionalProperties:false
     }}},
     input:[{role:"system",content:[
      "Ти си редакционният рецензент на компетентния административен орган. В един преглед редактирай директно всичко, което може да се поправи с наличните данни. Върни целия издържан документ, готов за изпращане след експертно одобрение.",
@@ -1207,6 +1208,7 @@ async function reviewStage5Body(env,{body,panelId,title,action,evidence,signal})
      "Премахни изцяло изреченията, които обосновават действие с вътрешен панел, етап или рецензия. Замени ги с конкретното действие на органа, ако е подкрепено от фактите и приложимата норма. Идентификаторът на имота е основание за служебна справка. Технически недостъпна служебна справка сама по себе си не е основание да се иска скица или координати от адресата.",
      "Съществени въпроси за решение на експерта запиши единствено в notes. Полето body съдържа само документа за адресата. Размерът, който получаваш, е за цялото писмо.",
      ...(evidence.automatic?[STAGE5_AUTOMATIC_EVIDENCE_INSTRUCTIONS]:[]),
+     ...(checkAction?["Включи в основния текст конкретното следващо действие от action. Назови кой го извършва и какво точно прави. При непълни данни посочи точната проверка, когато тя следва от action. Задай actionIncluded=true само ако в окончателния body са изрично посочени и действието, и кой го извършва. Когато наличните основания не позволяват да го включиш, задай false и обясни разминаването в notes."]:[]),
      ...(panelId===17?[STAGE5_COMPLAINT_INSTRUCTIONS]:[]),
      STAGE5_WORD_TEMPLATE_INSTRUCTIONS
     ].join("\n")},{role:"user",content:JSON.stringify({panelId,title,action,evidence,body})}]})
@@ -1222,7 +1224,7 @@ async function reviewStage5Body(env,{body,panelId,title,action,evidence,signal})
   const parcels=text=>new Set(text.match(/\b\d{5}\.\d+\.\d+\b/gu)||[]);
   const known=parcels(body+" "+JSON.stringify(evidence??{}));
   if([...parcels(edited)].some(id=>!known.has(id)))return fallback("EG_REVIEW_NEW_PARCEL");
-  return {body:edited,status:edited===body?'unchanged':'edited',notes:reviewed.notes.filter(note=>typeof note==="string"&&note.trim()).slice(0,8)};
+  return {body:edited,status:edited===body?'unchanged':'edited',actionIncluded:checkAction&&typeof reviewed.actionIncluded==="boolean"?reviewed.actionIncluded:null,notes:reviewed.notes.filter(note=>typeof note==="string"&&note.trim()).slice(0,8)};
  }catch{return fallback('EG_REVIEW_UNAVAILABLE');}
 }
 
@@ -1296,6 +1298,7 @@ async function handleStage5Document(request,env){
    // Technical error codes remain in metadata, NEVER in institutional prose.
    const internalProposal = /(?:мотивирано предложение за експертна преценка|рецензентът предлага|компетентният експерт следва|предлага се (?:да се )?(?:издаде|изпрати))/iu;
    let body="";
+   let actionIncluded=null;
    let documentReviewNotes=[];
    let documentReviewStatus='not_run';
    try {
@@ -1329,7 +1332,7 @@ async function handleStage5Document(request,env){
           "Ако предложената процедура/панел не следва логично от установените факти, посочи точно кои предпоставки остават неустановени и запази избрания панел.",
           "Без акт, без подпис, без категорична окончателна правна квалификация при непълни доказателства. Използвай официален административен стил; не изреждай вътрешни кодове.",
           "Рецензентът не връща преписката и не иска междинно потвърждение от потребителя; предлага резултат за окончателната човешка преценка.",
-          "Полето signedReviewerAction представлява вече обоснованото и подписано конкретно административно действие на рецензента. Запази неговата правна същност и връзката с избрания панел; не преминавай към друг вид документ или процедура."
+          "Полето signedReviewerAction представлява вече обоснованото и подписано конкретно административно действие на рецензента. Запази неговата правна същност и връзката с избрания панел. Посочи изрично в документа кой ще извърши конкретното следващо действие и в какво се състои то, дори когато окончателната процедура зависи от проверка. Не преминавай към друг вид документ или процедура."
          ].join("\n")},
          {role:"user",content:JSON.stringify({
            caseId:input.caseId,subject:input.subject,scope:input.scope,
@@ -1381,6 +1384,7 @@ async function handleStage5Document(request,env){
            });
            documentReviewNotes=reviewed.notes;
            documentReviewStatus=reviewed.status;
+           actionIncluded=reviewed.actionIncluded;
            body=["Относно: „"+subject+"“",reviewed.body].join("\n\n");
          }
        }
@@ -1390,6 +1394,11 @@ async function handleStage5Document(request,env){
    const contentIssues=kt134DispositionTextIssues(body,disposition);
    if(body&&internalProposal.test(body))contentIssues.push("INTERNAL_REVIEW_PROCESS_IN_DOCUMENT");
    const editorialFlags=[...issues,...documentReviewNotes];
+   if(!signedReviewerAction){
+     editorialFlags.push("В предложението от Етап 4 липсва конкретно следващо действие. Допълнете го при експертната редакция.");
+   }else if(actionIncluded!==true){
+     editorialFlags.push("Проверете дали Word посочва изрично следващото действие и кой го извършва. Предложение от Етап 4: "+signedReviewerAction);
+   }
    if(documentReviewStatus==='edited')editorialFlags.unshift('Word съдържа редактирания текст на ЕГ рецензента.');
    if(documentReviewStatus==='unchanged')editorialFlags.unshift('ЕГ рецензентът прегледа текста и го върна без промени.');
    if(contentIssues.length){
