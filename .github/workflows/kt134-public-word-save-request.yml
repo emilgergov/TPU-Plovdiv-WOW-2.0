@@ -1,4 +1,4 @@
-name: Remove the KT134 whole-document read timeout
+name: Load the updated KT134 reader at a versioned URL
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -82,7 +82,7 @@ jobs:
            assert.match(await response.text(),/<form\b/i);
           }
           const before=await active(auto);
-          assert.equal(before,'fe6fe856-d2dc-473f-94ca-57ab478cdf5a');
+          assert.equal(before,'90961725-0b26-4100-b516-37ea01ea9eb2');
           const prior=await deployment(auto);
           const version=await api(auto,'/versions/'+before+'?include=modules',undefined,true);
           const main=version.modules.find(m=>m.name===version.main_module);
@@ -97,19 +97,20 @@ jobs:
            assert.equal(output.slice(0,index)+anchor+output.slice(index+replacement.length),input);
            return output;
           }
-          function removeDocumentTimeout(input){
-           const pattern=/text=await withDeadline\((extractText\(unpacked,item\.name,\{allowOcr:[^\r\n]*?\}\)),90000,[^\r\n]*?\+item\.name\);/g;
-           const matches=[...input.matchAll(pattern)];
-           assert.equal(matches.length,1,'Expected a single 90-second deadline on the document reader');
-           const [old,extraction]=matches[0];
-           return replaceOne(input,old,'text=await '+extraction+';');
+          const assetPath='/kt134/e1/approved-reader.js';
+          const freshPath=assetPath+'?revision=90961725';
+          const marker="script.src='"+assetPath+"';";
+          const updatedMarker="script.src='"+freshPath+"';";
+          const source=decode(main);
+          assert.ok(!source.includes(',90000,')||!source.includes('text=await withDeadline(extractText(unpacked,item.name'));
+          const changes=new Map();
+          for(const module of version.modules){
+           const html=module.name.endsWith('.html')?decode(module):'';
+           if(html.includes(marker))changes.set(module.name,Buffer.from(replaceOne(html,marker,updatedMarker)).toString('base64'));
           }
-          const original=decode(main);
-          const source=removeDocumentTimeout(original);
-          const expectedModule=(name,old)=>name===main.name?Buffer.from(source).toString('base64'):old;
-          const file='/tmp/kt134-ocr.mjs';
-          writeFileSync(file,source);
-          execFileSync(process.execPath,['--check',file],{stdio:['ignore','ignore','pipe']});
+          assert.ok(changes.has(automaticModule.name),'Cinematic automatic page must request the updated reader');
+          const expectedModule=(name,old)=>changes.get(name)??old;
+          const file='/tmp/kt134-reader-loader.mjs';
           const item={worker:auto,before,version,changed:true};
           const origin='https://'+auto+'.emilgergov.workers.dev';
           async function read(path){
@@ -127,7 +128,8 @@ jobs:
           const readerPath='/kt134/e1/approved-reader.js';
           const oldReader=await read(readerPath);
           assert.equal(oldReader.status,200);
-          const expectedReader=removeDocumentTimeout(oldReader.body);
+          const expectedReader=oldReader.body;
+          assert.ok(!expectedReader.includes('text=await withDeadline(extractText(unpacked,item.name'));
           assert.match(expectedReader,/withDeadline\(worker\.recognize\(canvas\),25000,/);
           assert.match(expectedReader,/withDeadline\(window\.Tesseract\.createWorker\('bul\+eng',1\),30000,/);
           writeFileSync(file,expectedReader);
@@ -151,12 +153,19 @@ jobs:
           try{
            await activate(auto,next,prior.filter(v=>v.percentage===0));
            const [newAuto,newProfile,newClassic]=await Promise.all([automatic,...guarded].map(read));
-           assert.deepEqual(newAuto,oldAuto);
+           let refreshed;
+           for(let attempt=0;attempt<15;attempt++){
+            refreshed=await read(automatic+'&verify='+next+'-'+attempt);
+            if(refreshed.body.includes(updatedMarker))break;
+            await new Promise(resolve=>setTimeout(resolve,2000));
+           }
+           assert.equal(refreshed.status,200);
+           assert.equal(refreshed.body.replace(updatedMarker,marker),oldAuto.body);
            assert.deepEqual(newProfile,oldProfile);
            assert.deepEqual(newClassic,oldClassic);
            let reader;
            for(let attempt=0;attempt<15;attempt++){
-            reader=await read(readerPath+'?verify='+next+'-'+attempt);
+            reader=await read(freshPath);
             if(reader.status===200&&reader.body===expectedReader)break;
             await new Promise(resolve=>setTimeout(resolve,2000));
            }
