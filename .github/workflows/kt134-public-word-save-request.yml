@@ -1,4 +1,4 @@
-name: Correct the published KT134 dashboard link label
+name: Remove the KT134 whole-document read timeout
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -82,7 +82,7 @@ jobs:
            assert.match(await response.text(),/<form\b/i);
           }
           const before=await active(auto);
-          assert.equal(before,'598ffedf-6212-4e53-a58f-99fdad7b10b1');
+          assert.equal(before,'fe6fe856-d2dc-473f-94ca-57ab-ed8eb25080d1');
           const prior=await deployment(auto);
           const version=await api(auto,'/versions/'+before+'?include=modules',undefined,true);
           const main=version.modules.find(m=>m.name===version.main_module);
@@ -97,20 +97,17 @@ jobs:
            assert.equal(output.slice(0,index)+anchor+output.slice(index+replacement.length),input);
            return output;
           }
+          function removeDocumentTimeout(input){
+           const pattern=/text=await withDeadline\((extractText\(unpacked,item\.name,\{allowOcr:[^\r\n]*?\}\)),90000,[^\r\n]*?\+item\.name\);/g;
+           const matches=[...input.matchAll(pattern)];
+           assert.equal(matches.length,1,'Expected a single 90-second deadline on the document reader');
+           const [old,extraction]=matches[0];
+           return replaceOne(input,old,'text=await '+extraction+';');
+          }
           const original=decode(main);
-          const routeStart=original.indexOf('if (path === "/kt134/profile"');
-          assert.ok(routeStart>=0);
-          const routeEnd=original.indexOf('if (path === "/kt134/dashboard"',routeStart);
-          assert.ok(routeEnd>routeStart);
-          const profile=original.slice(routeStart,routeEnd);
-          const handler=/(\.on\(\s*['"]a\[href="\/module\/"\],a\[href="\/module"\]['"][\s\S]{0,100}?element\((\w+)\)\s*\{)/g;
-          const matches=[...profile.matchAll(handler)];
-          assert.equal(matches.length,1,'Expected the native module link handler within the profile route');
-          const [anchor,,element]=matches[0];
-          const updated=replaceOne(profile,anchor,anchor+' if(cinematic) '+element+'.setInnerContent("Към работното табло");');
-          const source=replaceOne(original,profile,updated);
+          const source=removeDocumentTimeout(original);
           const expectedModule=(name,old)=>name===main.name?Buffer.from(source).toString('base64'):old;
-          const file='/tmp/kt134-profile-label.mjs';
+          const file='/tmp/kt134-ocr.mjs';
           writeFileSync(file,source);
           execFileSync(process.execPath,['--check',file],{stdio:['ignore','ignore','pipe']});
           const item={worker:auto,before,version,changed:true};
@@ -127,6 +124,14 @@ jobs:
           assert.equal(oldProfile.status,303);
           assert.equal(oldClassic.status,303);
           assert.equal(oldLogin.status,200);
+          const readerPath='/kt134/e1/approved-reader.js';
+          const oldReader=await read(readerPath);
+          assert.equal(oldReader.status,200);
+          const expectedReader=removeDocumentTimeout(oldReader.body);
+          assert.match(expectedReader,/withDeadline\(worker\.recognize\(canvas\),25000,/);
+          assert.match(expectedReader,/withDeadline\(window\.Tesseract\.createWorker\('bul\+eng',1\),30000,/);
+          writeFileSync(file,expectedReader);
+          execFileSync(process.execPath,['--check',file],{stdio:['ignore','ignore','pipe']});
           const next=await upload(item);
           let staged;
           for(let attempt=0;attempt<15;attempt++){
@@ -149,6 +154,14 @@ jobs:
            assert.deepEqual(newAuto,oldAuto);
            assert.deepEqual(newProfile,oldProfile);
            assert.deepEqual(newClassic,oldClassic);
+           let reader;
+           for(let attempt=0;attempt<15;attempt++){
+            reader=await read(readerPath+'?verify='+next+'-'+attempt);
+            if(reader.status===200&&reader.body===expectedReader)break;
+            await new Promise(resolve=>setTimeout(resolve,2000));
+           }
+           assert.equal(reader.status,200);
+           assert.ok(reader.body===expectedReader,'Live OCR reader differs beyond the document deadline');
            await checkLogin(auto);
            console.log('KT134_APPROVED_CONTROLS_LIVE '+next);
           }catch(error){
