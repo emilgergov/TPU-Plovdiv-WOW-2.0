@@ -1,4 +1,4 @@
-name: Publish bounded retry for EG page review
+name: Use the completed live archive review for KT134 drafts
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -56,15 +56,19 @@ jobs:
            return source.replace(anchor,()=>replacement);
           }
           function autoPatch(source){
-           const anchor='if (!response.ok) invalid("EG_ORIGINAL_PAGE_REVIEW_FAILED");';
-           const reviewed=replaceOnce(source,anchor,
-            'if (!response.ok) { await response.body?.cancel().catch(() => {}); invalid("EG_ORIGINAL_PAGE_HTTP_" + response.status); }');
-           const legacy=reviewed.match(/if \(!\[(\d+(?:, \d+)*)\]\.includes\(response\.status\)\) return response/);
-           const other=reviewed.match(/if \(response && !\[(\d+(?:, \d+)*)\]\.includes\(response\.status\)\) return response/);
-           const retry=other||legacy;
-           assert.ok(retry,'Legacy original page retry condition missing');
-           const list=[...new Set([...retry[1].split(', '), '500'])].sort().join(', ');
-           return replaceOnce(reviewed,retry[0],retry[0].replace('['+retry[1]+']','['+list+']'));
+           let changed=replaceOnce(source,'function confirmedSources(d, ctx) {','function confirmedSources(d, originalReviews = []) {');
+           changed=replaceOnce(changed,'const c = confirmedSources(d);','const c = confirmedSources(d, originalReviews);');
+           const old='  if (audit.filesExpected && audit.filesExpected !== audit.filesExtracted)\n    err3("KT134_DOSSIER_INCOMPLETE");\n  const reviewNeeded = audit.filesNeedReview > 0 || audit.requiresExpertReview === true;';
+           const next=[
+            '  const priorIntakeIncomplete = !!audit.filesExpected && audit.filesExpected !== audit.filesExtracted;',
+            '  const hasFreshCompleteReview = Array.isArray(originalReviews) && originalReviews.length > 0 && originalReviews.every(document =>',
+            '    Array.isArray(document.author) && Array.isArray(document.reviewer) && document.author.length > 0 &&',
+            '    document.author.length === document.reviewer.length && document.author.every((page, index) =>',
+            '      page.documentId === document.reviewer[index].documentId && page.pageNumber === document.reviewer[index].pageNumber));',
+            '  if (priorIntakeIncomplete && !hasFreshCompleteReview) err3("KT134_DOSSIER_INCOMPLETE");',
+            '  const reviewNeeded = priorIntakeIncomplete || audit.filesNeedReview > 0 || audit.requiresExpertReview === true;'
+           ].join('\n');
+           return replaceOnce(changed,old,next);
           }
           async function prepare(worker,patch){
            const before=await active(worker);
@@ -109,7 +113,7 @@ jobs:
            assert.match(html,/<form\b/i);
           }
           const items=[await prepare(auto,autoPatch)];
-          assert.equal(items[0].before,'6254ad6a-e6fc-4e66-b6da-a82f7fdea77d','An unrelated release has changed the KT134 baseline');
+          assert.equal(items[0].before,'cf40cfb6-1471-4556-91a4-c4ae8d4c6883','An unrelated release has changed the KT134 baseline');
           const next=await Promise.all(items.map(upload));
           const deployed=[];
           try{
