@@ -127,7 +127,33 @@ jobs:
             const stage1=await post('/kt134/new-case/complete-stage1',{caseId:receipt.caseId,sha256:digest,intake:{archive_name:filename,files:[{name:filename,status:'OK'}],document_texts:[{source:filename,text}],dossier_documents:[{file:filename,type:'Възражение',date:'03.12.2026'}],classification:{},subject_candidates:[],all_parcels:[]}});
             assert.match(stage1.status,/^stage1_(?:already_)?completed$/);
             console.log('Stage 1 completed with an EG-reviewed leading document');
-            const draft=await post('/kt134/automatic/draft',{caseId:receipt.caseId});
+            const stream=await fetch(origin+'/kt134/automatic/draft-events',{method:'POST',
+             headers:{Origin:origin,Cookie:session,'Content-Type':'application/json'},
+             body:JSON.stringify({caseId:receipt.caseId}),signal:AbortSignal.timeout(360000)});
+            assert.equal(stream.status,200,'Automatic stream HTTP '+stream.status);
+            const decoder=new TextDecoder();
+            let pending='',terminal,stage;
+            const onLine=line=>{
+              if(!line.trim())return;
+              const event=JSON.parse(line);
+              if(event.type==='result')terminal=event;
+              if(event.type==='progress'&&Number.isInteger(event.stage)&&event.stage!==stage){
+                stage=event.stage;
+                console.log('Automatic stage '+stage);
+              }
+            };
+            for await(const part of stream.body){
+              pending+=decoder.decode(part,{stream:true});
+              let at;
+              while((at=pending.indexOf('\n'))>=0){
+                onLine(pending.slice(0,at));
+                pending=pending.slice(at+1);
+              }
+            }
+            onLine(pending+decoder.decode());
+            assert.ok(terminal,'Automatic stream ended without a final result');
+            const draft=terminal.data;
+            assert.equal(terminal.status,200,'Automatic analysis '+JSON.stringify({error:draft?.error,status:draft?.status,phase:draft?.phase,reviewLocation:draft?.reviewLocation}));
             assert.equal(draft.status,'draft_ready');
             assert.ok(draft.stage5&&draft.artifact?.stored===true&&draft.docxBase64);
             const bytes=Buffer.from(draft.docxBase64,'base64');
