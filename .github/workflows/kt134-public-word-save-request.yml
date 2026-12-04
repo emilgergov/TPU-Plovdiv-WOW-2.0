@@ -118,14 +118,6 @@ jobs:
           assert.equal(oldLogin.status,200);
           assert.equal(oldClassic.status,303);
           const next=await upload(item);
-          const uploaded=await api(auto,'/versions/'+next+'?include=modules',undefined,true);
-          assert.equal(uploaded.main_module,version.main_module);
-          assert.equal(uploaded.modules.length,version.modules.length);
-          for(const module of version.modules){
-           const received=uploaded.modules.find(m=>m.name===module.name);
-           assert.ok(received,module.name);
-           assert.equal(received.content_base64,module.name===asset.name?Buffer.from(source).toString('base64'):module.content_base64,module.name);
-          }
           assert.equal(await active(auto),before);
           try{
            await activate(auto,next,prior.filter(v=>v.percentage===0));
@@ -137,6 +129,14 @@ jobs:
            assert.match(login.body,/<form\b/i);
            assert.equal(classic.status,oldClassic.status);
            assert.equal(classic.location,oldClassic.location);
+           const uploaded=await api(auto,'/versions/'+next+'?include=modules',undefined,true);
+           assert.equal(uploaded.main_module,version.main_module);
+           assert.equal(uploaded.modules.length,version.modules.length);
+           for(const module of version.modules){
+            const received=uploaded.modules.find(m=>m.name===module.name);
+            assert.ok(received,module.name);
+            assert.equal(received.content_base64,module.name===asset.name?Buffer.from(source).toString('base64'):module.content_base64,module.name);
+           }
            console.log('KT134_AUTOMATIC_VISUAL_LIVE '+next);
           }catch(error){
            if(await active(auto)===next)await activate(auto,before,prior.filter(v=>v.percentage===0));
