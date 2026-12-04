@@ -40,10 +40,11 @@ jobs:
           const page=source.indexOf('async function handleKt134OriginalPage');
           const handler=page>=0?source.slice(page,page+5000):'';
           console.log(JSON.stringify({sourceMetadata:form.flatMap(x=>x.results),originalRoute:source.includes('/kt134/original-page-review'),hasEgKey:egBindingNames.includes('OPENAI_API_KEY'),hasEgPairing:egBindingNames.includes('AI_AUTHOR_ACCESS_TOKEN'),originalTransport:handler.includes('input_file')?'responses-file':null}));
-          for(const script of ['kt133-tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt125-local-auth']){
-            const query='query($account:String!,$script:String!,$since:String!,$until:String!){viewer{accounts(filter:{accountTag:$account}){workersInvocationsAdaptive(limit:100,filter:{scriptName:$script,datetime_geq:$since,datetime_leq:$until}){dimensions{datetime scriptName status} sum{requests errors subrequests} quantiles{cpuTimeP99}}}}}';
-            const response=await fetch('https://api.cloudflare.com/client/v4/graphql',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({query,variables:{account:'90df5489417e4b53179a852c446aeed1',script,since:'2026-12-03T23:53:00Z',until:'2026-12-03T23:54:45Z'}})});
-            const out=await response.json();
-            console.log('Original analysis invocation metrics '+JSON.stringify({script,errors:out.errors,rows:out.data?.viewer?.accounts?.[0]?.workersInvocationsAdaptive}));
+          for(const count of [1,4,8,16]){
+            const sql="SELECT c.part,c.bytes FROM kt126_chunks c JOIN kt126_registry r ON c.case_id=r.case_id WHERE r.internal_number=? AND c.source_id='original' AND c.part>=0 AND c.part<? ORDER BY c.part";
+            const response=await fetch(base+'/d1/database/'+db+'/query',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({sql,params:['EG-2026-000022',count]})});
+            const data=await response.json();
+            const rows=data.result?.flatMap(x=>x.results)||[];
+            console.log('Original range '+JSON.stringify({requested:count,http:response.status,ok:data.success,errors:data.errors?.map(x=>x.code),returned:rows.length,lengths:rows.map(x=>x.bytes?.length??x.bytes?.byteLength??null),sequence:rows.every((x,i)=>x.part===i)}));
           }
           JS
