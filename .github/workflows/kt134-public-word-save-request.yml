@@ -1,4 +1,4 @@
-name: Connect cinematic dashboard to verified Word saving
+name: Preserve case headers through the classic portal gateway
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -58,15 +58,16 @@ jobs:
            assert.equal(source.split(anchor).length,2,'Unexpected release source for '+anchor.slice(0,85));
            return source.replace(anchor,()=>replacement);
           }
-          function saveWordInBrowser(html) {
-            return replaceOnce(html,'  word=data.docxBase64;',[
-             '  if(data.wordSaveReceipt){',
-             '   const saved=await fetch("/kt134/automatic/save-word",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({caseId:data.caseId,revision:Number(data.revision),docxBase64:data.docxBase64,receipt:data.wordSaveReceipt})});',
-             '   const result=await saved.json();',
-             '   if(!saved.ok||result.artifact?.stored!==true)throw Error("Word не е записан ("+(result.error||saved.status)+").");',
-             '  }',
-             '  word=data.docxBase64;'
-            ].join('\n'));
+          function preserveClassicHeaders(source){
+           const proxy=source.match(/^async function serveClassic\([\s\S]*?^\}/m)?.[0];
+           assert.ok(proxy,'Classic proxy missing');
+           const anchor='for (const name of ["Accept", "Content-Type", "Range", "If-Match", "If-None-Match"])';
+           const fixed=[
+            'const routeHeaders = authorRequest ? ["X-KT126-Case", "X-KT126-Revision"] :',
+            '    !read && classicRegistryPath.test(url.pathname) ? ["X-Document-Name", "X-Case-Revision", "X-Document-Version"] : [];',
+            '  for (const name of ["Accept", "Content-Type", "Range", "If-Match", "If-None-Match", ...routeHeaders])'
+           ].join('\n');
+           return replaceOnce(source,proxy,replaceOnce(proxy,anchor,fixed));
           }
           async function prepare(worker,patch){
            const before=await active(worker);
@@ -91,7 +92,7 @@ jobs:
            const payload={main_module:version.main_module,bindings,
             compatibility_date:version.compatibility_date,compatibility_flags:version.compatibility_flags||[],
             modules:version.modules.map(({name,content_type,content_base64})=>({name,content_type,
-             content_base64:name===version.main_module?Buffer.from(source).toString('base64'):name.endsWith('KT134_CINEMATIC_AUTOMATIC_PREVIEW.html')?Buffer.from(saveWordInBrowser(Buffer.from(content_base64,'base64').toString('utf8'))).toString('base64'):content_base64
+             content_base64:name===version.main_module?Buffer.from(source).toString('base64'):content_base64
             }))};
            if(version.limits)payload.limits=version.limits;
            const next=await api(worker,'/versions',payload,true);
@@ -109,24 +110,8 @@ jobs:
            assert.equal(response.status,200,worker+' login');
            assert.match(await response.text(),/<form\b/i);
           }
-          const liveTest='https://api.github.com/repos/'+process.env.GITHUB_REPOSITORY+'/actions/runs/47318138225';
-          let passed=false;
-          for(let attempt=0;attempt<42;attempt++){
-           const result=await fetch(liveTest,{headers:{Authorization:'Bearer '+process.env.GH_TOKEN},signal:AbortSignal.timeout(20000)});
-           assert.equal(result.status,200);
-           const run=await result.json();
-           assert.equal(run.head_sha,'4c5977536fe90259a3210d7b2f3909f205827ee9');
-           if(run.status==='completed'){
-            assert.equal(run.conclusion,'success','Word save and authenticated readback test did not pass');
-            passed=true;break;
-           }
-           await new Promise(resolve=>setTimeout(resolve,10000));
-          }
-          assert.ok(passed,'Timed out waiting for isolated Word acceptance');
-          const item=await prepare(auto,source=>source);
-          assert.ok(item.version.modules.some(m=>m.name.endsWith('KT134_CINEMATIC_AUTOMATIC_PREVIEW.html')));
-          item.changed=true;
-          assert.equal(item.before,'a4558bbc-9ccb-4344-8d21-5db96569567f');
+          const item=await prepare(auto,preserveClassicHeaders);
+          assert.equal(item.before,'5a1f14b9-4d7a-4b2e-b4ce-ae14545c6140');
           const next=await upload(item);
           assert.equal(await active(item.worker),item.before);
           try{
