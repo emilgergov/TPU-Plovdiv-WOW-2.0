@@ -54,21 +54,36 @@ jobs:
             return s.replace(a,()=>b);
           }
           function saveDraftWord(source){
-            assert.ok(!source.includes('createKt134WordRegistryBridge'));
-            const at='// kt134-native-automatic-route.mjs';
-            const finish='        return respond2({\n          status: "draft_ready",';
-            const snippet=[
-              '        const {store}=createKt134WordRegistryBridge({nativeFetch,kt125Origin:"https://tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev"});',
-              '        const storedArtifact=await store({request,caseId:output.caseId,caseRevision:Number(output.revision),filename:"KT134_"+output.caseId+"_PROEKT.docx",docxBytes:output.docx});',
-              finish
+            const route='    if (path === "/kt134/automatic/draft" || path === "/kt134/automatic/draft-events") {';
+            let patched=replaceOnce(source,route,'    if (path === "/kt134/automatic/save-word") return kt134SaveFinishedWord(request, env, nativeFetch);\n'+route);
+            const save=patched.match(/        const storedArtifact=await store\([^\n]+\);/)?.[0];
+            assert.ok(save);
+            const prepared=[
+              '        const encodedWord=encodeKt134Docx(output.docx);',
+              '        const wordSaveReceipt=streaming?await kt134WordSaveReceipt(egAccessToken,request,output.caseId,Number(output.revision),encodedWord):null;',
+              save.replace('await store','streaming?null:await store')
             ].join('\n');
-            const loaded=replaceOnce(source,at,"const kt134DocxUuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;\nconst kt134DocxHex=bytes=>Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');\nasync function kt134DocxSha(bytes){return kt134DocxHex(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)));}\nfunction kt134DocxProblem(code){const e=new Error(code);e.code=code;throw e;}\nasync function kt134DocxJson(res,code){if(!res.ok)kt134DocxProblem(code+'_'+res.status);try{return await res.json();}catch{kt134DocxProblem(code+'_INVALID_JSON');}}\nfunction createKt134WordRegistryBridge({nativeFetch, kt125Origin}) {\n  if(typeof nativeFetch!=='function'||!/^https:\\/\\/[^/]+$/.test(kt125Origin)) throw Error('KT125_BINDING_REQUIRED');\n  async function send({path,cookie,method='GET',headers={},body}){\n    const h=new Headers(headers);h.set('Accept','application/json');h.set('Cookie',cookie);\n    if(method==='POST') {h.set('Origin',kt125Origin);h.set('Sec-Fetch-Site','same-origin');}\n    return nativeFetch(new Request(kt125Origin+path,{method,headers:h,body,redirect:'manual'}));\n  }\n  async function store({request,caseId,caseRevision,filename,docxBytes}){\n    const cookie=request?.headers?.get('Cookie');\n    const origin=request?.headers?.get('Origin');\n    const publicOrigin=new URL(request.url).origin;\n    if(origin!==publicOrigin) kt134DocxProblem('KT134_REQUEST_ORIGIN_DENIED');\n    if(!cookie||cookie.length>8192)kt134DocxProblem('KT125_SESSION_REQUIRED');\n    if(!kt134DocxUuid.test(caseId)||!Number.isSafeInteger(caseRevision)||caseRevision<0)kt134DocxProblem('KT134_CASE_ID_OR_REVISION_INVALID');\n    if(!/^[A-Za-z0-9_.-]{1,200}\\.docx$/.test(filename))kt134DocxProblem('KT134_DOCX_NAME_INVALID');\n    const bytes=docxBytes instanceof Uint8Array?docxBytes:new Uint8Array(docxBytes||[]);\n    if(bytes.length<100||bytes.length>900000||bytes[0]!==80||bytes[1]!==75||bytes[2]!==3||bytes[3]!==4)kt134DocxProblem('KT134_DOCX_INVALID');\n    const path=`/kt126/registry/${caseId}/artifacts`;\n    // Version is assigned by KT125 within its own D1 INSERT, never from a 50-row list.\n    const res=await send({path,cookie,method:'POST',headers:{'Content-Type':'application/octet-stream','X-Document-Name':encodeURIComponent(filename),'X-Case-Revision':String(caseRevision),'X-Document-Version':'auto'},body:bytes});\n    const saved=await kt134DocxJson(res,'KT125_ARTIFACT_WRITE');\n    const artifact=saved.artifact;\n    if(!kt134DocxUuid.test(artifact?.artifact_id||'')||artifact.filename!==filename||!Number.isSafeInteger(artifact.document_version)||artifact.document_version<1||artifact.case_revision!==caseRevision)kt134DocxProblem('KT125_ARTIFACT_RECEIPT_INVALID');\n    const proof=await send({path:path+'/'+artifact.artifact_id,cookie});\n    if(!proof.ok)kt134DocxProblem('KT125_ARTIFACT_READBACK_'+proof.status);\n    const obtained=new Uint8Array(await proof.arrayBuffer());\n    if(obtained.length!==bytes.length||await kt134DocxSha(obtained)!==await kt134DocxSha(bytes))kt134DocxProblem('KT125_ARTIFACT_READBACK_MISMATCH');\n    // Do not call a document current when the case has advanced while it was saved.\n    // Read through the SAME authenticated KT125 service, rather than trusting a receipt.\n    const latest=await kt134DocxJson(await send({path:`/kt126/registry/${caseId}`,cookie}), 'KT125_CASE_READBACK');\n    if(latest?.record?.case_id!==caseId || !Number.isSafeInteger(latest?.record?.revision))kt134DocxProblem('KT125_CASE_READBACK_INVALID');\n    if(latest.record.revision!==caseRevision)kt134DocxProblem('KT134_DRAFT_STALE_AFTER_CASE_UPDATE');\n    return {stored:true,caseId,sourceRevision:caseRevision,verifiedCaseRevision:latest.record.revision,artifactId:artifact.artifact_id,documentVersion:artifact.document_version,sha256:await kt134DocxSha(bytes),downloadPath:path+'/'+artifact.artifact_id,expertApproved:false,documentIssued:false};\n  }\n  return {store};\n}"+'\n'+at);
-            return replaceOnce(replaceOnce(loaded,finish,snippet),
-              'docxBase64: encodeKt134Docx(output.docx),','docxBase64: encodeKt134Docx(output.docx),\n          artifact: storedArtifact,');
+            patched=replaceOnce(patched,save,prepared);
+            patched=replaceOnce(patched,'docxBase64: encodeKt134Docx(output.docx),','docxBase64: encodedWord,\n          wordSaveReceipt,');
+            const anchor='// kt134-native-automatic-route.mjs';
+            return replaceOnce(patched,anchor,"async function kt134WordSaveProof(secret, request, caseId, revision, docxBase64, expires) {\n  const cookie = (request.headers.get(\"cookie\") || \"\").split(\";\").map(value => value.trim()).find(value => value.startsWith(\"__Host-wow-local=\"));\n  if (!cookie) kt134DocxProblem(\"KT125_SESSION_REQUIRED\");\n  const utf8 = new TextEncoder();\n  const key = await crypto.subtle.importKey(\"raw\", utf8.encode(secret), {name:\"HMAC\",hash:\"SHA-256\"}, false, [\"sign\",\"verify\"]);\n  const payload = utf8.encode(JSON.stringify([\"kt134-word-save-v1\",cookie,caseId,revision,docxBase64,expires]));\n  return {key,payload};\n}\nasync function kt134WordSaveReceipt(secret, request, caseId, revision, docxBase64) {\n  const expires = Date.now()+300000;\n  const {key,payload} = await kt134WordSaveProof(secret,request,caseId,revision,docxBase64,expires);\n  const mac = await crypto.subtle.sign(\"HMAC\",key,payload);\n  return {expires,mac:btoa(String.fromCharCode(...new Uint8Array(mac)))};\n}\nasync function kt134SaveFinishedWord(request, env, nativeFetch) {\n  if (request.method!==\"POST\" || request.headers.get(\"origin\")!==new URL(request.url).origin)\n    return json2({error:\"KT134_REQUEST_ORIGIN_DENIED\"},403);\n  try {\n    if (!env.KT134_EG_ACCESS_TOKEN) kt134DocxProblem(\"KT134_WORD_SAVE_NOT_CONFIGURED\");\n    const text = await request.text();\n    if (text.length>1210000) kt134DocxProblem(\"KT134_DOCX_INVALID\");\n    const {caseId,revision,docxBase64,receipt} = JSON.parse(text);\n    if (!kt134DocxUuid.test(caseId)||!Number.isSafeInteger(revision)||revision<0||\n       typeof docxBase64!==\"string\"||docxBase64.length>1200000||\n       !Number.isSafeInteger(receipt?.expires)||receipt.expires<Date.now()||\n       typeof receipt.mac!==\"string\"||!/^[A-Za-z0-9+/]{43}=$/.test(receipt.mac))\n      kt134DocxProblem(\"KT134_WORD_SAVE_RECEIPT_INVALID\");\n    const {key,payload}=await kt134WordSaveProof(env.KT134_EG_ACCESS_TOKEN,request,caseId,revision,docxBase64,receipt.expires);\n    if (!await crypto.subtle.verify(\"HMAC\",key,Uint8Array.from(atob(receipt.mac),char=>char.charCodeAt(0)),payload))\n      kt134DocxProblem(\"KT134_WORD_SAVE_RECEIPT_INVALID\");\n    const bytes=Uint8Array.from(atob(docxBase64),char=>char.charCodeAt(0));\n    const {store}=createKt134WordRegistryBridge({nativeFetch,kt125Origin:\"https://tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev\"});\n    const artifact=await store({request,caseId,caseRevision:revision,filename:\"KT134_\"+caseId+\"_PROEKT.docx\",docxBytes:bytes});\n    return json2({artifact});\n  } catch(error) {\n    return json2({error:/^[A-Z0-9_]{4,85}$/.test(error?.code||\"\")?error.code:\"KT134_WORD_SAVE_UNAVAILABLE\"},422);\n  }\n}"+'\n'+anchor);
           }
-          const modules=baseVersion.modules.map(m=>m.name===baseVersion.main_module
-            ? {...m,content_base64:Buffer.from(saveDraftWord(Buffer.from(m.content_base64,'base64').toString('utf8')).replaceAll(sourceOrigin,isolatedOrigin)).toString('base64')}
-            : m);
+          function saveWordInBrowser(html) {
+            return replaceOnce(html,'  word=data.docxBase64;',[
+             '  if(data.wordSaveReceipt){',
+             '   const saved=await fetch("/kt134/automatic/save-word",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({caseId:data.caseId,revision:Number(data.revision),docxBase64:data.docxBase64,receipt:data.wordSaveReceipt})});',
+             '   const result=await saved.json();',
+             '   if(!saved.ok||result.artifact?.stored!==true)throw Error("Word не е записан ("+(result.error||saved.status)+").");',
+             '  }',
+             '  word=data.docxBase64;'
+            ].join('\n'));
+          }
+          const modules=baseVersion.modules.map(m=>{
+            const text=Buffer.from(m.content_base64,'base64').toString('utf8');
+            if(m.name===baseVersion.main_module)return {...m,content_base64:Buffer.from(saveDraftWord(text).replaceAll(sourceOrigin,isolatedOrigin)).toString('base64')};
+            if(m.name.endsWith('KT134_PROTECTED_INTEGRATION_UI.html'))return {...m,content_base64:Buffer.from(saveWordInBrowser(text)).toString('base64')};
+            return m;
+          });
           const next=await workerApi('workers/'+main+'/versions',{
             main_module:baseVersion.main_module,bindings,modules,compatibility_date:baseVersion.compatibility_date,
             compatibility_flags:baseVersion.compatibility_flags||[]
@@ -172,6 +187,9 @@ jobs:
             const draft=terminal.data;
             assert.equal(terminal.status,200,'Automatic analysis '+JSON.stringify({error:draft?.error,status:draft?.status,phase:draft?.phase,reviewLocation:draft?.reviewLocation}));
             assert.equal(draft.status,'draft_ready');
+            assert.ok(draft.wordSaveReceipt);
+            const persisted=await post('/kt134/automatic/save-word',{caseId:receipt.caseId,revision:Number(draft.revision),docxBase64:draft.docxBase64,receipt:draft.wordSaveReceipt});
+            draft.artifact=persisted.artifact;
             assert.ok(draft.stage5&&draft.artifact?.stored===true&&draft.docxBase64);
             const bytes=Buffer.from(draft.docxBase64,'base64');
             assert.equal(bytes.subarray(0,2).toString(),'PK');
