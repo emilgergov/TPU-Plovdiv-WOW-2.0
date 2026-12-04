@@ -82,7 +82,7 @@ jobs:
            assert.match(await response.text(),/<form\b/i);
           }
           const before=await active(auto);
-          assert.equal(before,'08c00a18-1cbc-415e-b637-fe9fdc4336fd');
+          assert.equal(before,'84fd7877-e7a3-4760-a12f-356aa7f2ec40');
           const prior=await deployment(auto);
           const version=await api(auto,'/versions/'+before+'?include=modules',undefined,true);
           const main=version.modules.find(m=>m.name===version.main_module);
@@ -97,33 +97,20 @@ jobs:
            assert.equal(output.slice(0,index)+anchor+output.slice(index+replacement.length),input);
            return output;
           }
-          const original=decode(main);
-          const profileAnchor='/* Approved cinematic profile presentation */';
-          assert.equal(original.split(profileAnchor).length,2);
-          const transform=original.indexOf('.transform(',original.indexOf(profileAnchor));
-          assert.ok(transform>0);
-          const rewriter=original.lastIndexOf('new HTMLRewriter',transform);
-          assert.ok(rewriter>=0);
-          const chain=original.slice(rewriter,transform);
-          assert.match(chain,/profileLayout|wow-profile|profileStyle/i);
-          const buttonHandler='.on(\'body.auth-profile .auth a[href^="/kt134/dashboard"]\',{element(link){link.setInnerContent("Към работното табло")}})';
-          const source=replaceOne(original,chain,chain+buttonHandler);
-          const dashStyle="<style>/* KT134 automatic entry emphasis */\n.main #auto:not([open])>summary{background:linear-gradient(100deg,#315139,#174030 66%);box-shadow:inset 3px 0 #e9c779,inset 0 0 0 1px #e9c77950;color:#ffe7a7}\n.main #auto>summary:focus-visible{outline:2px solid #ffe7a7;outline-offset:-3px}\n</style>";
-          const autoStyle="<style>/* KT134 status emphasis */\nhtml.kt134-embedded .kt134-unified .kt134-progress-foot #subtitle{font-size:clamp(14px,1.3vw,17px)!important;font-weight:650;line-height:1.35;overflow-wrap:anywhere}\nhtml.kt134-embedded .kt134-unified .kt134-progress-foot{flex-wrap:wrap}\nhtml.kt134-embedded .kt134-unified .kt134-progress-heading #kt134-percent{font-size:18px}\n</style>";
-          const dashboardSource=replaceOne(decode(dashboard),'</head>',dashStyle+'</head>');
+          const dashStyle='KT134 automatic entry emphasis';
+          const autoStyle='<style>/* KT134 actual current stage */\nhtml.kt134-embedded .kt134-unified #kt134-current-stage{flex:0 0 100%;color:#ffe3a3;font-size:clamp(15px,1.35vw,18px);line-height:1.3}\nhtml.kt134-embedded:has(#error:not([hidden])) #kt134-current-stage{display:none}\n</style>';
           const guidance='Качете файл или изберете преписка от архива.';
           const oldAutoSource=decode(automaticModule);
           let autoSource=replaceOne(oldAutoSource,'</head>',autoStyle+'</head>');
-          for(const oldText of ['Изберете преписка и стартирайте анализа','Изберете нова преписка или преписка от архива.']){
-           autoSource=replaceOne(autoSource,oldText,guidance);
-          }
-          autoSource=replaceOne(autoSource,"'Заредени '+caseRows.length+' достъпни преписки. Изберете една.'",JSON.stringify(guidance));
-          autoSource=replaceOne(autoSource,"'Няма достъпни преписки за този профил.'","'Качете файл за нова преписка. В архива няма достъпни преписки.'");
-          autoSource=replaceOne(autoSource,"if(event.label)el('subtitle').textContent=event.label;","if(event.label)el('subtitle').textContent='Етап '+event.stage+' от 5 · '+event.label;");
-          const expectedModule=(name,old)=>{
-           const changed=new Map([[main.name,source],[dashboard.name,dashboardSource],[automaticModule.name,autoSource]]).get(name);
-           return changed===undefined?old:Buffer.from(changed).toString('base64');
-          };
+          autoSource=replaceOne(autoSource,'<span id="subtitle" aria-live="polite">','<strong id="kt134-current-stage" hidden></strong><span id="subtitle" aria-live="polite">');
+          autoSource=replaceOne(autoSource,"if(event.label)el('subtitle').textContent='Етап '+event.stage+' от 5 · '+event.label;","if(event.label)el('subtitle').textContent=event.label;");
+          autoSource=replaceOne(autoSource,'function render(n){',`function render(n){
+           const current=el('kt134-current-stage');
+           current.hidden=n<1||n>=labels.length;
+           current.textContent=current.hidden?'':'Етап '+(n+1)+' от '+labels.length+' · '+labels[n];
+           `);
+          const expectedModule=(name,old)=>name===automaticModule.name?Buffer.from(autoSource).toString('base64'):old;
+          const source=decode(main);
           const file='/tmp/kt134-approved-visual-controls.mjs';
           writeFileSync(file,source);
           execFileSync(process.execPath,['--check',file],{stdio:['ignore','ignore','pipe']});
@@ -171,8 +158,8 @@ jobs:
             await new Promise(resolve=>setTimeout(resolve,2000));
            }
            assert.equal(newAuto.status,200);
-           assert.ok(newAuto.body.includes(autoStyle),'Automatic CSS did not reach the live endpoint');
-           assert.ok(newAuto.body.includes(guidance),'Updated guidance missing from the live endpoint');
+           assert.ok(newAuto.body.includes(autoStyle));
+           assert.ok(newAuto.body.includes(guidance));
            const [newProfile,newClassic]=await Promise.all(guarded.map(read));
            assert.deepEqual(newProfile,oldProfile);
            assert.deepEqual(newClassic,oldClassic);
