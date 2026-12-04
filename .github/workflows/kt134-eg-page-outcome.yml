@@ -24,7 +24,7 @@ jobs:
           }
           const query=`query WorkerOutcomes($account: String!){
            viewer { accounts(filter:{accountTag:$account}) {
-            workersInvocationsAdaptive(limit:60,filter:{datetime_geq:"2026-12-04T09:05:00Z",datetime_leq:"2026-12-04T09:08:00Z"}) {
+            workersInvocationsAdaptive(limit:60,filter:{datetime_geq:"2026-12-04T09:51:50Z",datetime_leq:"2026-12-04T09:53:10Z"}) {
              dimensions {scriptName status datetime} sum {requests errors}
             }
            } }
