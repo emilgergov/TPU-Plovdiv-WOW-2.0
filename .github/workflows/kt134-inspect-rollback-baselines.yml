@@ -1,0 +1,31 @@
+name: Identify public rollback baselines
+on:
+  push:
+    branches: [work/kt134-verified-package-test]
+    paths: ['.github/workflows/kt134-inspect-rollback-baselines.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/scripts/';
+          async function get(name,path){
+            const r=await fetch(base+name+path,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
+            assert.ok(r.ok,'Cloudflare '+r.status);
+            const data=await r.json();
+            assert.ok(data.success);
+            return data.result;
+          }
+          for(const name of ['tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt134-test','kt133-tpu-plovdiv-kt125-local-auth']){
+            const out=await get(name,'/deployments');
+            const history=out.deployments.slice(0,20).map(({id,created_on,versions})=>({id,created_on,versions:versions.map(({version_id,percentage})=>({version_id,percentage}))}));
+            console.log('Rollback inventory '+JSON.stringify({name,history}));
+          }
+          JS
