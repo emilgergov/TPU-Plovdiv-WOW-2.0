@@ -1,0 +1,84 @@
+name: Restore the prior public KT133 and KT134 deployment
+on:
+  push:
+    branches: [work/kt134-verified-package-test]
+    paths: ['.github/workflows/kt134-restore-prior-public-deployments.yml']
+permissions:
+  contents: read
+concurrency: kt134-existing-test-worker
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/scripts/';
+          const entries=[
+            {name:'tpu-plovdiv-kt134-test',current:'4aac1b77-8121-4d07-87f4-4c77773eba49',before:'26f7c2d8-243e-4012-83b1-f5110ffd66e4'},
+            {name:'tpu-plovdiv-kt125-local-auth',current:'37f69ed1-fadb-4565-8170-b1060b833068',before:'0c47598f-eb37-4d09-8b89-9e3240315972'}
+          ];
+          async function call(name,body){
+            const r=await fetch(base+name+'/deployments',{
+              method:body?'POST':'GET',
+              headers:{Authorization:'Bearer '+process.env.CF_TOKEN,...body?{'Content-Type':'application/json'}:{}},
+              body:body?JSON.stringify(body):undefined
+            });
+            const p=await r.json();
+            assert.ok(r.ok&&p.success,'Cloudflare '+r.status+' for '+name+' '+JSON.stringify(p.errors?.map(e=>[e.code,e.message])));
+            return p.result;
+          }
+          function distribution(record){
+            return record.versions.map(({version_id,percentage})=>({version_id,percentage})).sort((a,b)=>a.version_id.localeCompare(b.version_id));
+          }
+          const targets=await Promise.all(entries.map(async e=>{
+            const {deployments}=await call(e.name);
+            const prior=deployments.find(d=>d.id===e.before);
+            assert.ok(prior,'Missing confirmed previous deployment for '+e.name);
+            const current=deployments[0];
+            const versions=distribution(prior);
+            const selected=distribution(current);
+            if(JSON.stringify(versions)!==JSON.stringify(selected))assert.equal(current.id,e.current,'Unexpected newer deployment on '+e.name);
+            return {...e,versions,selected,needsRestore:JSON.stringify(versions)!==JSON.stringify(selected)};
+          }));
+          const classic='kt133-tpu-plovdiv-kt125-local-auth';
+          const classicBefore=(await call(classic)).deployments[0].id;
+          const changed=[];
+          try{
+            for(const item of targets){
+              if(!item.needsRestore)continue;
+              const active=(await call(item.name)).deployments[0];
+              assert.equal(active.id,item.current,'Deployment changed before restoring '+item.name);
+              const restored=await call(item.name,{strategy:'percentage',versions:item.versions});
+              changed.push({item,id:restored.id});
+            }
+            for(const item of targets){
+              assert.deepEqual(distribution((await call(item.name)).deployments[0]),item.versions,'Previous versions are not active for '+item.name);
+              console.log(item.name+' restored to '+item.versions.filter(x=>x.percentage>0).map(x=>x.version_id).join(','));
+            }
+            assert.equal((await call(classic)).deployments[0].id,classicBefore);
+            for(const name of [classic,entries[0].name]){
+              let last=0;
+              for(let i=0;i<5;i++){
+                const r=await fetch('https://'+name+'.emilgergov.workers.dev/auth/login',{redirect:'manual',signal:AbortSignal.timeout(12000)}).catch(()=>null);
+                last=r?.status||0;
+                if(last===200&&/name=["']username["']/.test(await r.text())){last=200;break;}
+                if(last===200)last=0;
+                if(i<4)await new Promise(resolve=>setTimeout(resolve,3000));
+              }
+              assert.equal(last,200,'Expected the login page for '+name);
+              console.log(name+' public sign-in responds');
+            }
+          }catch(error){
+            for(const {item,id} of changed.reverse()){
+              if((await call(item.name)).deployments[0].id===id){
+                await call(item.name,{strategy:'percentage',versions:item.selected});
+                console.log('Reverted incomplete restoration of '+item.name);
+              }
+            }
+            throw error;
+          }
+          JS
