@@ -1,4 +1,4 @@
-name: Fix the cinematic profile narration
+name: Refine the three approved KT134 controls
 on:
   push:
     branches: [work/kt134-explicit-stage5-action]
@@ -82,22 +82,54 @@ jobs:
            assert.match(await response.text(),/<form\b/i);
           }
           const before=await active(auto);
-          assert.equal(before,'82dedbd6-5c7a-44bc-82c6-06f88b35417f');
+          assert.equal(before,'08c00a18-1cbc-415e-b637-fe9fdc4336fd');
           const prior=await deployment(auto);
           const version=await api(auto,'/versions/'+before+'?include=modules',undefined,true);
-          const asset=version.modules.find(m=>m.name===version.main_module);
-          assert.ok(asset);
-          const original=Buffer.from(asset.content_base64,'base64').toString('utf8');
-          const anchor='/* Approved cinematic profile presentation */';
-          const css="/* WOW profile narration completion */\nbody.auth-profile .wow-profile-intro .wow-profile-full{opacity:1;animation:wow-narration-full 3.6s steps(1,end) both}\nbody.auth-profile .wow-profile-intro .wow-profile-typed{opacity:0;animation:wow-narration-typed 3.6s steps(1,end) both}\nbody.auth-profile .wow-profile-intro .wow-profile-typed .word{animation:wow-narration-word .04s steps(1,end) both;animation-delay:calc(var(--letter) * 14ms)}\nbody.auth-profile .wow-profile-intro .wow-profile-typed .letter{animation:none;opacity:1}\n@keyframes wow-narration-full{from{opacity:0}to{opacity:1}}\n@keyframes wow-narration-typed{from{opacity:1}to{opacity:0}}\n@keyframes wow-narration-word{from{opacity:0}to{opacity:1}}\n@media(prefers-reduced-motion:reduce){\n body.auth-profile .wow-profile-intro .wow-profile-full,\n body.auth-profile .wow-profile-intro .wow-profile-typed{animation:none}\n}\n";
-          const insertion=JSON.stringify(css).slice(1,-1);
-          assert.equal(original.split(anchor).length,2);
-          assert.ok(original.includes('wow-profile-full')&&original.includes('wow-profile-typed'));
-          const source=original.replace(anchor,()=>anchor+insertion);
-          assert.equal(source.replace(anchor+insertion,()=>anchor),original);
-          const expectedModule=(name,old)=>name===asset.name?Buffer.from(source).toString('base64'):old;
-          const file='/tmp/kt134-profile-narration.mjs';
+          const main=version.modules.find(m=>m.name===version.main_module);
+          const dashboard=version.modules.find(m=>m.name.endsWith('-KT134_CINEMATIC_DASHBOARD_PREVIEW.html'));
+          const automaticModule=version.modules.find(m=>m.name.endsWith('-KT134_CINEMATIC_AUTOMATIC_PREVIEW.html'));
+          assert.ok(main&&dashboard&&automaticModule);
+          const decode=m=>Buffer.from(m.content_base64,'base64').toString('utf8');
+          function replaceOne(input,anchor,replacement){
+           assert.equal(input.split(anchor).length,2,anchor);
+           const output=input.replace(anchor,()=>replacement);
+           const index=input.indexOf(anchor);
+           assert.equal(output.slice(0,index)+anchor+output.slice(index+replacement.length),input);
+           return output;
+          }
+          const original=decode(main);
+          const profileAnchor='/* Approved cinematic profile presentation */';
+          assert.equal(original.split(profileAnchor).length,2);
+          const transform=original.indexOf('.transform(',original.indexOf(profileAnchor));
+          assert.ok(transform>0);
+          const rewriter=original.lastIndexOf('new HTMLRewriter',transform);
+          assert.ok(rewriter>=0);
+          const chain=original.slice(rewriter,transform);
+          assert.match(chain,/profileLayout|wow-profile|profileStyle/i);
+          const buttonHandler='.on(\'body.auth-profile .auth a[href^="/kt134/dashboard"]\',{element(link){link.setInnerContent("Към работното табло")}})';
+          const source=replaceOne(original,chain,chain+buttonHandler);
+          const dashStyle="<style>/* KT134 automatic entry emphasis */\n.main #auto:not([open])>summary{background:linear-gradient(100deg,#315139,#174030 66%);box-shadow:inset 3px 0 #e9c779,inset 0 0 0 1px #e9c77950;color:#ffe7a7}\n.main #auto>summary:focus-visible{outline:2px solid #ffe7a7;outline-offset:-3px}\n</style>";
+          const autoStyle="<style>/* KT134 status emphasis */\nhtml.kt134-embedded .kt134-unified .kt134-progress-foot #subtitle{font-size:clamp(14px,1.3vw,17px)!important;font-weight:650;line-height:1.35;overflow-wrap:anywhere}\nhtml.kt134-embedded .kt134-unified .kt134-progress-foot{flex-wrap:wrap}\nhtml.kt134-embedded .kt134-unified .kt134-progress-heading #kt134-percent{font-size:18px}\n</style>";
+          const dashboardSource=replaceOne(decode(dashboard),'</head>',dashStyle+'</head>');
+          const guidance='Качете файл или изберете преписка от архива.';
+          const oldAutoSource=decode(automaticModule);
+          let autoSource=replaceOne(oldAutoSource,'</head>',autoStyle+'</head>');
+          for(const oldText of ['Изберете преписка и стартирайте анализа','Изберете нова преписка или преписка от архива.']){
+           autoSource=replaceOne(autoSource,oldText,guidance);
+          }
+          autoSource=replaceOne(autoSource,"'Заредени '+caseRows.length+' достъпни преписки. Изберете една.'",JSON.stringify(guidance));
+          autoSource=replaceOne(autoSource,"'Няма достъпни преписки за този профил.'","'Качете файл за нова преписка. В архива няма достъпни преписки.'");
+          autoSource=replaceOne(autoSource,"if(event.label)el('subtitle').textContent=event.label;","if(event.label)el('subtitle').textContent='Етап '+event.stage+' от 5 · '+event.label;");
+          const expectedModule=(name,old)=>{
+           const changed=new Map([[main.name,source],[dashboard.name,dashboardSource],[automaticModule.name,autoSource]]).get(name);
+           return changed===undefined?old:Buffer.from(changed).toString('base64');
+          };
+          const file='/tmp/kt134-approved-visual-controls.mjs';
           writeFileSync(file,source);
+          execFileSync(process.execPath,['--check',file],{stdio:['ignore','ignore','pipe']});
+          const script=autoSource.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
+          assert.ok(script);
+          writeFileSync(file,script);
           execFileSync(process.execPath,['--check',file],{stdio:['ignore','ignore','pipe']});
           const item={worker:auto,before,version,changed:true};
           const origin='https://'+auto+'.emilgergov.workers.dev';
@@ -132,11 +164,16 @@ jobs:
           try{
            await activate(auto,next,prior.filter(v=>v.percentage===0));
            const [newAuto,newProfile,newClassic]=await Promise.all([automatic,...guarded].map(read));
-           assert.deepEqual(newAuto,oldAuto);
+           assert.equal(newAuto.status,200);
+           assert.ok(newAuto.body.includes(autoStyle)&&newAuto.body.includes(guidance));
            assert.deepEqual(newProfile,oldProfile);
            assert.deepEqual(newClassic,oldClassic);
+           const dash=await read('/kt134/dashboard?preview=cinematic');
+           assert.equal(dash.status,200);
+           assert.ok(dash.body.includes(dashStyle));
+           assert.match(dash.body,/<details id="auto">/);
            await checkLogin(auto);
-           console.log('KT134_PROFILE_NARRATION_LIVE '+next);
+           console.log('KT134_APPROVED_CONTROLS_LIVE '+next);
           }catch(error){
            if(await active(auto)===next)await activate(auto,before,prior.filter(v=>v.percentage===0&&v.version_id!==before));
            throw error;
