@@ -1,0 +1,61 @@
+name: Activate accepted public Word persistence
+on:
+  push:
+    branches: [work/kt134-explicit-stage5-action]
+    paths: ['.github/workflows/kt134-activate-word-persistence.yml']
+permissions:
+  actions: read
+  contents: read
+concurrency: wow-public-worker-rollout
+jobs:
+  activate:
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const root='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/scripts/';
+          const attempts=await fetch('https://api.github.com/repos/'+process.env.GITHUB_REPOSITORY+'/actions/runs/47306971729',{headers:{Authorization:'Bearer '+process.env.GH_TOKEN}});
+          const test=await attempts.json();
+          assert.equal(test.head_sha,'d4ff8afa23c3e224cc843b8044492a6c23699dac');
+          assert.equal(test.status,'completed');
+          assert.equal(test.conclusion,'success','Word persistence acceptance did not pass');
+          async function api(worker,suffix,payload){
+           const response=await fetch(root+worker+suffix,{method:payload?'POST':'GET',signal:AbortSignal.timeout(30000),headers:{Authorization:'Bearer '+process.env.CF_TOKEN,...(payload?{'Content-Type':'application/json'}:{})},body:payload?JSON.stringify(payload):undefined});
+           const result=await response.json();
+           if(!response.ok||!result.success)throw Error(worker+' '+response.status+' '+(result.errors||[]).map(e=>e.code).join(','));
+           return result.result;
+          }
+          const targets=[
+           {name:'tpu-plovdiv-kt125-local-auth',before:'ccfbc84a-700a-4fec-86bf-8fa095bcbb25',next:'cc50f501-9007-40e2-a29d-cd591e6a038f'},
+           {name:'tpu-plovdiv-kt134-test',before:'beea2555-7dd9-4eb3-bfaa-b5ca88f6df53',next:'88dbf362-e9b9-4f27-9538-8c2bd9973df7'}
+          ];
+          async function versions(name){
+           return (await api(name,'/deployments')).deployments[0].versions.map(({version_id,percentage})=>({version_id,percentage}));
+          }
+          function active(list){return list.find(v=>v.percentage===100)?.version_id}
+          for(const t of targets){
+           t.old=await versions(t.name);
+           assert.equal(active(t.old),t.before);
+           assert.equal((await api(t.name,'/versions/'+t.next)).id,t.next);
+          }
+          const attempted=[];
+          try{
+           for(const t of targets){
+            assert.equal(active(await versions(t.name)),t.before);
+            attempted.push(t);
+            await api(t.name,'/deployments',{strategy:'percentage',versions:[{version_id:t.next,percentage:100},...t.old.filter(v=>v.percentage===0)]});
+            assert.equal(active(await versions(t.name)),t.next);
+            const login=await fetch('https://'+t.name+'.emilgergov.workers.dev/auth/login',{redirect:'manual',signal:AbortSignal.timeout(12000)});
+            assert.equal(login.status,200);
+            assert.match(await login.text(),/<form\b/i);
+            console.log('WORD_LIVE '+t.name+' '+t.next);
+           }
+          }catch(error){
+           for(const t of attempted.reverse())if(active(await versions(t.name))===t.next)await api(t.name,'/deployments',{strategy:'percentage',versions:t.old});
+           throw error;
+          }
+          JS
