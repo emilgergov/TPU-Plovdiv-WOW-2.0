@@ -26,17 +26,18 @@ jobs:
           for(const line of (handler||'').split('\n').filter(l=>/return reply|AbortSignal|status ===|model:/.test(l)))console.log(line.slice(0,240));
           const result=await fetch(root+'observability/telemetry/query',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({
             timeframe:{from:Date.parse('2026-12-04T08:30:00Z'),to:Date.parse('2026-12-04T08:34:30Z')},
-            view:'events',limit:100,dry:true,queryId:'kt134-page-failure',parameters:{filters:[{key:'$workers.scriptName',type:'string',operation:'eq',value:name}]}
+            view:'invocations',limit:100,dry:true,queryId:'kt134-page-failure',parameters:{filters:[{key:'$workers.scriptName',type:'string',operation:'eq',value:name}]}
           })});
           const data=await result.json();
           console.log('Observability HTTP',result.status,'result fields',Object.keys(data.result||{}).join(','),'errors',data.errors?.map(e=>e.code));
-          const eventData=data.result?.events;
+          const eventData=data.result?.invocations;
           console.log('Event container shape',Object.entries(eventData||{}).map(([k,v])=>[k,Array.isArray(v)?v.length:typeof v]));
           const events=Array.isArray(eventData)?eventData:Object.values(eventData||{}).find(Array.isArray)||[];
           for(const e of Array.isArray(events)?events:[]){
            const w=e.source?.$workers||e.$workers||{};
            const m=e.source?.$metadata||e.$metadata||{};
            console.log('Event field names',Object.keys(e),Object.keys(e.source||{}),Object.keys(w));
+           for(const [key,value] of Object.entries(e)) if(/status|outcome/i.test(key)&&['number','string'].includes(typeof value))console.log('status',key,value);
            console.log('Invocation',m.timestamp||e.timestamp,w.outcome,w.event?.response?.status,w.cpuTimeMs);
           }
           JS
