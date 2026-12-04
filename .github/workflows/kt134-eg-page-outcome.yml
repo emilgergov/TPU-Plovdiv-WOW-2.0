@@ -13,32 +13,23 @@ jobs:
     steps:
       - run: |
           node --input-type=module <<'JS'
-          const root='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/';
+          const account='90df5489417e4b53179a852c446aeed1';
           const headers={Authorization:'Bearer '+process.env.CF_TOKEN};
-          async function get(path){const r=await fetch(root+path,{headers});if(!r.ok)throw Error(path+' '+r.status);return (await r.json()).result}
-          const name='tpu-plovdiv-kt134-test';
-          const runs=await get('scripts/'+name+'/deployments');
-          const id=runs.deployments[0].versions.find(v=>v.percentage===100).version_id;
-          const version=await get('workers/'+name+'/versions/'+id+'?include=modules');
-          const main=Buffer.from(version.modules.find(m=>m.name===version.main_module).content_base64,'base64').toString();
-          const handler=main.match(/^async function handleKt134OriginalPage\([\s\S]*?^\}/m)?.[0];
-          console.log('EG',id,'handler',!!handler,'limits',JSON.stringify(version.limits||null));
-          for(const line of (handler||'').split('\n').filter(l=>/return reply|AbortSignal|status ===|model:/.test(l)))console.log(line.slice(0,240));
-          const result=await fetch(root+'observability/telemetry/query',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({
-            timeframe:{from:Date.parse('2026-12-04T08:57:00Z'),to:Date.parse('2026-12-04T09:02:30Z')},
-            view:'events',limit:100,dry:true,queryId:'kt134-page-failure',parameters:{filters:[{key:'$workers.scriptName',type:'string',operation:'eq',value:name}]}
-          })});
-          const data=await result.json();
-          console.log('Observability HTTP',result.status,'result fields',Object.keys(data.result||{}).join(','),'errors',data.errors?.map(e=>e.code));
-          const eventData=data.result?.events;
-          console.log('Event container shape',Object.entries(eventData||{}).map(([k,v])=>[k,Array.isArray(v)?v.length:typeof v]));
-          const events=Array.isArray(eventData)?eventData:Object.values(eventData||{}).find(Array.isArray)||[];
-          for(const e of Array.isArray(events)?events:[]){
-           const w=e.source?.$workers||e.$workers||{};
-           const m=e.source?.$metadata||e.$metadata||{};
-           const printed=JSON.stringify(e).match(/KT134 original review stopped|EG_ORIGINAL_PAGE_[A-Z_0-9]+|KT134_ORIGINAL_SERVICE_UNAVAILABLE|Too many subrequests|exceededCpu|exceededMemory|AbortError|TimeoutError|RangeError|TypeError/g);
-           if(printed)console.log('Archive failure labels', [...new Set(printed)].join(','));
-           for(const [key,value] of Object.entries(e)) if(/status|outcome/i.test(key)&&['number','string'].includes(typeof value))console.log('status',key,value);
-           console.log('Invocation',m.timestamp||e.timestamp,w.outcome,w.event?.response?.status,w.cpuTimeMs);
+          const workers=['tpu-plovdiv-kt134-test','tpu-plovdiv-kt134-eg-test','tpu-plovdiv-kt125-local-auth'];
+          for(const name of workers){
+           const root='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/'+name;
+           const r=await fetch(root+'/settings',{headers});
+           const data=await r.json();
+           console.log('WORKER_LIMITS '+JSON.stringify({name,status:r.status,limits:data.result?.limits??null,usageModel:data.result?.usage_model??null,observability:data.result?.observability?.enabled??null}));
           }
+          const query=`query WorkerOutcomes($account: String!){
+           viewer { accounts(filter:{accountTag:$account}) {
+            workersInvocationsAdaptive(limit:60,filter:{datetime_geq:"2026-12-04T09:05:00Z",datetime_leq:"2026-12-04T09:08:00Z"}) {
+             dimensions {scriptName status datetime} sum {requests errors}
+            }
+           } }
+          }`;
+          const r=await fetch('https://api.cloudflare.com/client/v4/graphql',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({query,variables:{account}})});
+          const data=await r.json();
+          console.log('METRICS '+JSON.stringify({http:r.status,errors:data.errors?.map(e=>e.message),rows:data.data?.viewer?.accounts?.[0]?.workersInvocationsAdaptive?.filter(row=>workers.includes(row.dimensions.scriptName))}));
           JS
