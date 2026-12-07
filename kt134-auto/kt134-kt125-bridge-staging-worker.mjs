@@ -214,7 +214,7 @@ export default {
    if(!env.KT134_EG_ACCESS_TOKEN)return json({error:'KT134_EG_SECRET_NOT_PAIRED'},503);
    if(!env.KT134_EG_NATIVE?.fetch)return json({error:'KT134_EG_SERVICE_NOT_BOUND'},503);
    const draft=createKt134NativeAutomaticHandler({
-    PDFDocument,readWorkbook,decodeRaster,
+    PDFDocument,readWorkbook,decodeRaster,checkpointBucket:env.BUCKET,
     nativeFetch,nativeRpc:env.KT125_IDENTITY_RPC,
     egWorkerBase:'https://tpu-plovdiv-kt134-eg-test.emilgergov.workers.dev',
     egAccessToken:env.KT134_EG_ACCESS_TOKEN,

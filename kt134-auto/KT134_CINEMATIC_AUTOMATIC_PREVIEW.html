@@ -861,19 +861,27 @@ el('start').addEventListener('click',async()=>{
   awaitingUnreportedStages();
  el('subtitle').textContent='Анализът се изпълнява · изчаква се потвърден резултат от етапите';
  try{
-  const r=await fetch('/kt134/automatic/draft-events',{method:'POST',credentials:'same-origin',
+  const readAnalysis=async()=>{
+   const r=await fetch('/kt134/automatic/draft-events',{method:'POST',credentials:'same-origin',
    headers:{'Content-Type':'application/json'},body:JSON.stringify({caseId:context.caseId})});
   if(!r.ok||!r.body)throw Error('Няма връзка със защитеното отчитане на етапите ('+r.status+').');
   const reader=r.body.getReader(),decoder=new TextDecoder();
   let buffer='',final=null,streamFinished=false;
+  const progressTrack=document.querySelector('.kt134-progress-track');
   const accept=line=>{
    if(!line.trim())return;
    const event=JSON.parse(line);
    if(event.type==='progress'){
     if(!Number.isInteger(event.stage)||event.stage<2||event.stage>5||
        event.percent!==event.stage*20)return;
+    progressTrack.classList.remove('waiting');
     render(event.stage);
     if(event.label)el('subtitle').textContent=event.label;
+   }else if(event.type==='original-progress'&&Number.isInteger(event.percent)&&event.percent>=20&&event.percent<=39){
+    const percent=Math.max(Number(progressTrack.getAttribute('aria-valuenow'))||0,event.percent);
+    progressTrack.classList.remove('waiting');
+    progressTrack.setAttribute('aria-valuenow',String(percent));
+    el('fill').style.width=percent+'%';el('kt134-percent').textContent=percent+'%';
    }else if(event.type==='activity'&&typeof event.label==='string'){
     el('subtitle').textContent=event.label;
    }else if(event.type==='result'){
@@ -890,7 +898,22 @@ el('start').addEventListener('click',async()=>{
    }
   }
   buffer+=decoder.decode();if(buffer.trim())accept(buffer);
-  if(!streamFinished)throw Error('Връзката прекъсна преди сървърът да завърши проекта.');
+  if(!streamFinished)throw new TypeError('Връзката прекъсна преди сървърът да завърши проекта.');
+  return final;
+  };
+  let final,lastCompleted=-1,stalled=0;
+  for(;;){
+   try{final=await readAnalysis();}
+   catch(error){
+    if(!(error instanceof TypeError)||++stalled>2)throw error;
+    continue;
+   }
+   if(final.status!==202||final.data?.status!=='review_continues')break;
+   const completed=final.data.completedReviews;
+   stalled=completed>lastCompleted?0:stalled+1;
+   lastCompleted=Math.max(lastCompleted,completed);
+   if(stalled>2)throw Error('Връзката с ЕГ временно е прекъсната. Стартирайте отново, за да продължите от запазените страници.');
+  }
   const data=final.data||{};
   if(final.status!==200||data.status!=='draft_ready'||!data.stage5||!data.docxBase64)
     throw Error('Защитеният маршрут не върна завършен проект ('+

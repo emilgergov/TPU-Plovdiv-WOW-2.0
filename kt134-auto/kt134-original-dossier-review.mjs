@@ -23,7 +23,7 @@ export async function reviewKt134OriginalDossier({inventory,pages,reviewPage}) {
   seen.add(key);
   document.reviewed++;
   for(const [role,results] of [['author',author],['reviewer',reviewer]]){
-   const receipt=await reviewPage({role,page});
+   const receipt=await reviewPage({role,page:{...page,pageCount:document.pageCount}});
    if(receipt?.role!==role||receipt.documentId!==page.documentId||
       receipt.pageNumber!==page.pageNumber||!['reviewed','unreadable'].includes(receipt.status)||
       typeof receipt.findings!=='string'||!receipt.findings.trim())

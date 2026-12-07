@@ -37,12 +37,34 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
    invalid('EG_BRIDGE_NOT_CONFIGURED');
  const base=workerBase.replace(/\/$/u,'');
  let active=null;
+ // Keep the existing provider deadlines; retry only temporary transport or service failures.
+ const requestEg=async(path,options,role)=>{
+  for(let attempt=0;;attempt++){
+   let response;
+   try{response=await fetchImpl(base+path,options);}
+   catch(error){
+    const type=['TypeError','AbortError','TimeoutError'].includes(error?.name)?error.name:'Error';
+    const resourceLimit=/subrequest|resource|limit exceeded/i.test(String(error?.message));
+    console.warn('KT134 EG transport failure',{path,role,type,resourceLimit,attempt:attempt+1});
+    if(attempt===1||resourceLimit)
+     invalid('EG_TRANSPORT_INTERRUPTED');
+    continue;
+   }
+   if(!response.ok)console.warn('KT134 EG response failure',{path,role,status:response.status,attempt:attempt+1});
+   if(attempt===1||![429,502,503,504].includes(response.status))return response;
+   const retryAfter=Number(response.headers.get('Retry-After'));
+   await response.body?.cancel().catch(()=>{});
+   await new Promise(resolve=>setTimeout(resolve,Number.isFinite(retryAfter)&&retryAfter>0?
+    Math.min(8000,retryAfter*1000):500));
+  }
+ };
+
  const post=async(path,body)=>{
    const json=JSON.stringify(body);
    const bytes=new TextEncoder().encode(json);
    const framed=bytes.length>1_000_000&&
      (body.kt134AutomaticInterim===true||body.automaticReviewerIntermediate===true);
-   const response=await fetchImpl(base+path,{
+   const response=await requestEg(path,{
      method:'POST',headers:{Authorization:'Bearer '+accessToken,
       'Content-Type':framed?EG_STAGE_FRAME_CONTENT_TYPE:'application/json'},
      body:framed?await encodeFramedJson(bytes):json
@@ -108,23 +130,28 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
    protectedAreas:intersections(protectedAreas)}:gis};
  };
  const mergeReview=async(role,body)=>{
-  const response=await fetchImpl(base+'/kt134/original-page-review',{
+  const response=await requestEg('/kt134/original-page-review',{
    method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'text/plain',
     'X-KT134-Review-Role':role,'X-KT134-Text-Part':'1','X-KT134-Merge-Review':'1'},
    body:JSON.stringify(body)
-  });
+  },role);
   if(!response.ok)invalid('EG_ORIGINAL_MERGE_FAILED');
   return response.json();
  };
  return Object.freeze({
   async reviewOriginalPage({role,page}){
-    const response=await fetchImpl(base+'/kt134/original-page-review',{
+    const response=await requestEg('/kt134/original-page-review',{
       method:'POST',headers:{Authorization:'Bearer '+accessToken,
         'Content-Type':page.contentType||'application/pdf','X-KT134-Review-Role':role,
         ...(page.textPart?{'X-KT134-Text-Part':'1'}:{})},
       body:page.bytes
-    });
-    if(!response.ok)invalid('EG_ORIGINAL_PAGE_REVIEW_FAILED');
+    },role);
+    if(!response.ok){
+     if([429,502,503,504].includes(response.status))invalid('EG_ORIGINAL_PAGE_TEMPORARY_FAILURE');
+     if(response.status===401||response.status===403)invalid('EG_ORIGINAL_PAGE_CREDENTIAL_REJECTED');
+     if(response.status===413)invalid('EG_ORIGINAL_PAGE_PAYLOAD_TOO_LARGE');
+     invalid('EG_ORIGINAL_PAGE_REVIEW_FAILED');
+    }
     const result=await response.json();
     if(result?.role!==role)invalid('EG_ORIGINAL_PAGE_ROLE_MISMATCH');
     return {...result,documentId:page.documentId,pageNumber:page.pageNumber};

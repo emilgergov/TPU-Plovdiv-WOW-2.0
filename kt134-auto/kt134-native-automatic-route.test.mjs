@@ -24,9 +24,16 @@ const req=(payload={caseId},origin=base,authed=true)=>new Request(base+'/kt134/a
 const docx=Uint8Array.from({length:180},(_,i)=>[80,75,3,4][i]??i%256);
 const artifactPath='/kt126/registry/'+caseId+'/artifacts';
 function handler({state=nativeData,nativeStatus=200,egCalls=[],rpcProof=null,
- artifacts=new Map(),corruptReadback=false,native={}}={}){
+ artifacts=new Map(),corruptReadback=false,native={},original}={}){
  const nativeFetch=async request=>{
    const path=new URL(request.url).pathname;
+   if(original&&path.endsWith('/attachments'))return Response.json({items:[{
+    source_id:'original',filename:'vazrazhenie.pdf',size:original.bytes.length,
+    parts:1,complete:true,sha256:original.digest
+   }]});
+   if(original&&path.endsWith('/source/part/0'))return new Response(original.bytes,{
+    headers:{'Content-Type':'application/octet-stream','X-KT126-Part-Count':'1'}
+   });
    if(path===artifactPath&&request.method==='POST'){
     assert.equal(request.headers.get('Cookie'),cookie);
     assert.equal(request.headers.get('X-Document-Version'),'auto');
@@ -50,7 +57,7 @@ function handler({state=nativeData,nativeStatus=200,egCalls=[],rpcProof=null,
  };
  native.fetch=nativeFetch;
  return createKt134NativeAutomaticHandler({
-  nativeFetch,
+  nativeFetch,PDFDocument:original?.pdf,checkpointBucket:original?.bucket,
   nativeRpc:{getCaseContext:async ({cookie:current,caseId:id,action})=>{
    assert.equal(current,cookie);
    assert.equal(id,caseId);
@@ -61,6 +68,7 @@ function handler({state=nativeData,nativeStatus=200,egCalls=[],rpcProof=null,
   egWorkerBase:'https://eg-test.invalid',egAccessToken:'server-only-testing-token',
   wordBuilder:async()=>docx,
   fetchImpl:async(url,init)=>{
+   if(original&&url.endsWith('/kt134/original-page-review'))return original.review(init);
    if(url.endsWith('/legal-archive-health'))
     return {ok:true,json:async()=>({status:'ready',archiveSHA256:'b'.repeat(64),
       exactProvisionsReady:9,requiredProvisionsVerified:7})};
@@ -69,6 +77,11 @@ function handler({state=nativeData,nativeStatus=200,egCalls=[],rpcProof=null,
    egCalls.push({url,input});
    if(url.endsWith('/stage4-proposal')){
     assert.equal(input.subject,'Възражение срещу административно писмо');
+    if(original){
+     const [review]=input.completeCaseEvidence.originalReviews;
+     assert.deepEqual(review.author.map(p=>p.pageNumber),[1,2,3,4,5]);
+     assert.deepEqual(review.reviewer.map(p=>p.pageNumber),[1,2,3,4,5]);
+    }
     assert.equal(input.completeCaseEvidence.sourceTexts[0].source,'vazrazhenie.pdf');
     assert.ok(['contextual_skip','contextual_unverified',
       'verified_intersections_pending_pdf1'].includes(input.completeCaseEvidence.gis.analysisMode));
@@ -355,4 +368,62 @@ test('missing protected zone overlay verification never claims spatial intersect
  assert.equal(response.status,200,await response.clone().text());
  assert.equal(calls[0].input.completeCaseEvidence.gis.analysisMode,'contextual_unverified');
  assert.deepEqual(calls[0].input.completeCaseEvidence.gis.protectedZones,[]);
+});
+
+test('resumes saved author and reviewer pages after an outage and wave boundary through Word registry',async()=>{
+ const bytes=Uint8Array.of(1,2,3);
+ const digest=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
+ let object,version=0,unavailable=2;
+ const calls=[];
+ const original={bytes,digest,pdf:{
+  async load(){return {getPageCount:()=>5};},
+  async create(){
+   let page;
+   return {
+    async copyPages(_document,[index]){return [index+1];},
+    addPage(value){page=value;},
+    async save(){return Uint8Array.of(page);}
+   };
+  }
+ },bucket:{
+  async get(){return object?{etag:String(version),json:async()=>JSON.parse(object)}:null;},
+  async put(_key,body,{onlyIf}){
+   assert.deepEqual(onlyIf,version?{etagMatches:String(version)}:{etagDoesNotMatch:'*'});
+   object=body;
+   return {etag:String(++version)};
+  }
+ },async review({headers,body}){
+  const role=headers['X-KT134-Review-Role'];
+  const page=body[0];
+  calls.push(role+page);
+  if(role==='reviewer'&&page===1&&unavailable-->0)return Response.json({}, {status:503});
+  return Response.json({role,status:'reviewed',findings:'Проверена страница '+page});
+ }};
+ const artifacts=new Map(),native={};
+ async function run(){
+  const route=handler({original,artifacts,native});
+  const response=await route(new Request(base+'/kt134/automatic/draft-events',{
+   method:'POST',headers:req().headers,body:JSON.stringify({caseId})
+  }));
+  return (await response.text()).trim().split('\n').map(line=>JSON.parse(line));
+ }
+ const interrupted=await run();
+ assert.equal(interrupted.at(-1).status,202);
+ assert.equal(interrupted.at(-1).data.completedReviews,1);
+ const continued=await run();
+ assert.equal(continued.at(-1).status,202);
+ assert.equal(continued.at(-1).data.completedReviews,9);
+ assert.ok(continued.some(event=>event.type==='original-progress'&&event.percent>20));
+ const result=(await run()).at(-1);
+ assert.equal(result.status,200,JSON.stringify(result.data));
+ assert.equal(result.data.status,'draft_ready');
+ assert.deepEqual(calls,['author1','reviewer1','reviewer1','reviewer1',
+  'author2','reviewer2','author3','reviewer3','author4','reviewer4','author5','reviewer5']);
+ const save=await kt134SaveFinishedWord(new Request(base+'/kt134/automatic/save-word',{
+  method:'POST',headers:req().headers,body:JSON.stringify({
+   caseId,revision:Number(result.data.revision),docxBase64:result.data.docxBase64,receipt:result.data.wordSaveReceipt
+  })
+ }),{KT134_EG_ACCESS_TOKEN:'server-only-testing-token'},native.fetch);
+ assert.equal(save.status,200,await save.clone().text());
+ assert.deepEqual(artifacts.get((await save.json()).artifact.artifactId),docx);
 });
