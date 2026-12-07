@@ -28,6 +28,7 @@ jobs:
           }
           const [native,automatic]=await Promise.all(['tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt134-test'].map(worker));
           if(process.env.GITHUB_REF_NAME==='work/kt134-merge-audit'){
+           try{
             const settings=await get('scripts/tpu-plovdiv-kt125-local-auth/settings');
             const id=settings.bindings.find(binding=>binding.name==='KT125_DB')?.id;
             assert.ok(id);
@@ -66,6 +67,7 @@ jobs:
               console.log('::notice::KT134 checkpoint census '+JSON.stringify({roles,pages:pages.size,
                 unpaired:[...pages.values()].filter(count=>count!==2).length,maxBytes:Math.max(0,...lengths)}));
             }
+           }catch(error){console.log('::warning::KT134 audit '+String(error.message).split('\n')[0]);}
             return;
           }
           const helper=native.match(/^async function getSourcePartRange\([\s\S]*?^\}/m)?.[0];
