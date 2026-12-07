@@ -1,0 +1,30 @@
+name: KT134 stable checkpoint capture
+on:
+  push:
+    branches: [kt134-stable-checkpoint]
+    paths: ['.github/workflows/kt134-stable-checkpoint.yml', 'checkpoints/kt134-2026-12-07/capture.mjs']
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      SNAPSHOT: ${{ runner.temp }}/kt134-snapshot
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -euo pipefail
+          mkdir -m 700 "$SNAPSHOT"
+          node checkpoints/kt134-2026-12-07/capture.mjs
+          python3 -m json.tool "$SNAPSHOT/manifest.json" >> "$GITHUB_STEP_SUMMARY"
+          printf '::notice title=KT134 live manifest::%s\n' "$(jq -c . "$SNAPSHOT/manifest.json")"
+          export GNUPGHOME="$(mktemp -d)"
+          gpg --batch --import checkpoints/kt134-2026-12-07/recipient.asc
+          tar -C "$SNAPSHOT" -czf - . | gpg --batch --trust-model always --encrypt --recipient 'KT134 checkpoint 2026-12-07' -o "$RUNNER_TEMP/kt134-workers.tar.gz.gpg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KT134-encrypted-workers-2026-12-07
+          path: ${{ runner.temp }}/kt134-workers.tar.gz.gpg
+          if-no-files-found: error
+          retention-days: 90
