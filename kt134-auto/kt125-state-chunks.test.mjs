@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {encodeKt126StateRequest} from './kt126-state-transfer.mjs';
-import {patchKt125StateStorage,patchKt125StateTransfer} from './kt125-state-chunks.mjs';
+import {patchKt125ClassicStateClient,patchKt125StateStorage,patchKt125StateTransfer} from './kt125-state-chunks.mjs';
 
 const fixture=`
 export async function write(db,caseId,input,event,kind='state',who={userId:'owner'},now=1){
@@ -42,8 +42,19 @@ export async function http(request,db){
   if(!input||Array.isArray(input)||typeof input!=='object')throw Error('Invalid object');
  }catch{return {status:400};}
  return await changeCase({db,caseId:detail[1],kind:detail[2],input});
+}
+export function makeClassicClient(fetch){
+ async function api(path,body){
+  const response=await fetch('/kt126/registry'+path,{
+   method:body===undefined?'GET':'POST',
+   headers:body===undefined?{}:{'Content-Type':'application/json'},
+   body:body===undefined?undefined:JSON.stringify(body)
+  });
+  return response.json();
+ }
+ return api;
 }`;
-const patched=await import('data:text/javascript;base64,'+Buffer.from(patchKt125StateTransfer(patchKt125StateStorage(fixture))).toString('base64'));
+const patched=await import('data:text/javascript;base64,'+Buffer.from(patchKt125ClassicStateClient(patchKt125StateTransfer(patchKt125StateStorage(fixture)))).toString('base64'));
 
 test('native SQL stores and restores several parts without changing ACL or revision semantics',async t=>{
  const sql=new DatabaseSync(':memory:');
@@ -104,4 +115,14 @@ test('native SQL stores and restores several parts without changing ACL or revis
  assert.equal(await patched.http(request(transfer.body),db),true);
  assert.deepEqual((await patched.read(db,'one')).state,aboveLimit);
  assert.equal((await patched.read(db,'one')).record.revision,3);
+ const classic=patched.makeClassicClient(async(path,options)=>{
+  assert.equal(path,'/kt126/registry/one/state');
+  assert.match(options.headers['Content-Type'],/profile=kt126-state-parts-v1/);
+  const input=new Request('https://kt125.example'+path,options);
+  return Response.json(await patched.http(input,db));
+ });
+ const next={...aboveLimit,state:{...aboveLimit.state,tail:'класическа редакция'}};
+ assert.equal(await classic('/one/state',{revision:3,state:next}),true);
+ assert.deepEqual((await patched.read(db,'one')).state,next);
+ assert.equal((await patched.read(db,'one')).record.revision,4);
 });
