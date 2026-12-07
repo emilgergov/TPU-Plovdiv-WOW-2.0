@@ -142,9 +142,13 @@ async function stage(){
 
 async function stageReadHotfix(){
  const prior=await json(join(temp,'previous','KT134-ROLLOUT.json'));
- assert.equal(prior.sha,'beaaffa79edc0d58d6511418a9cac7738ab3c3b3');
- assert.deepEqual(prior.records.map(entry=>entry.worker),order);
- const active=Object.fromEntries(prior.records.map(entry=>[entry.worker,allocationFor(entry,entry.next)]));
+ const resumeHotfix=process.argv[2]==='stage-resume-hotfix';
+ assert.equal(prior.sha,resumeHotfix?'bcafae038886724c781dc101fa2f53230eb2d45f':'beaaffa79edc0d58d6511418a9cac7738ab3c3b3');
+ assert.deepEqual(prior.records.map(entry=>entry.worker),resumeHotfix?[gateway]:order);
+ const active=Object.fromEntries([
+  ...(prior.peers??[]).map(peer=>[peer.worker,peer.allocation]),
+  ...prior.records.map(entry=>[entry.worker,allocationFor(entry,entry.next)])
+ ]);
  await expectAllocation(facade,prior.facadeAllocation);
  for(const worker of order)await expectAllocation(worker,active[worker]);
  const previous=prior.records.find(entry=>entry.worker===gateway);
@@ -166,7 +170,26 @@ async function stageReadHotfix(){
   main.content_base64=Buffer.from(newSource.replace(importName,'./'+previousWord[0].name)).toString('base64');
  }
  code.modules=code.modules.map(module=>isDemoWord(module)?previousWord[0]:module);
- const assetShape=({modules,main_module})=>moduleShape(modules.filter(item=>item.name!==main_module));
+ const changedScreen=module=>resumeHotfix&&/^[a-f0-9]+-KT134_(CINEMATIC_AUTOMATIC_PREVIEW|PROTECTED_INTEGRATION_UI)\.html$/.test(module.name);
+ if(resumeHotfix){
+  assert.ok(base.bindings.some(binding=>binding.name==='BUCKET'&&binding.type==='r2_bucket'));
+  assert.ok(newSource.includes('review_continues')&&newSource.includes('kt134/original-review/v1/'));
+  const scripts=/<script type="module">[\s\S]*?<\/script>/g;
+  const screens=code.modules.filter(changedScreen);
+  assert.equal(screens.length,2);
+  for(const screen of screens){
+   const suffix=module=>module.name.replace(/^[a-f0-9]+-/,'');
+   const old=base.modules.find(item=>suffix(item)===suffix(screen));
+   assert.ok(old);
+   const html=Buffer.from(screen.content_base64,'base64').toString('utf8');
+   const previousHtml=Buffer.from(old.content_base64,'base64').toString('utf8');
+   assert.equal((html.match(scripts)||[]).length,1);
+   assert.equal((previousHtml.match(scripts)||[]).length,1);
+   assert.equal(html.replace(scripts,''),previousHtml.replace(scripts,''),suffix(screen)+' markup and styles must match');
+   assert.ok(html.includes('review_continues')&&html.includes('original-progress'));
+  }
+ }
+ const assetShape=({modules,main_module})=>moduleShape(modules.filter(item=>item.name!==main_module&&!changedScreen(item)));
  assert.deepEqual(assetShape(code),assetShape(base),'Gateway non-code assets must remain identical');
  const smokeResult=await smoke(gateway);
  const next=await upload(gateway,base,code);
@@ -222,7 +245,7 @@ async function activate(){
 
 try {
  if(process.argv[2]==='stage')await stage();
- else if(process.argv[2]==='stage-read-hotfix')await stageReadHotfix();
+ else if(['stage-read-hotfix','stage-resume-hotfix'].includes(process.argv[2]))await stageReadHotfix();
  else if(process.argv[2]==='activate')await activate();
  else assert.fail('Expected stage or activate');
 }catch(error){
