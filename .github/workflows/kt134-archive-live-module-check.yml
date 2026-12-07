@@ -27,11 +27,12 @@ jobs:
           const id=d.deployments[0].versions.find(v=>v.percentage===100).version_id;
           const bundle=await get('/workers/workers/'+kt125+'/versions/'+id+'?include=modules');
           const live=Buffer.from(bundle.modules.find(m=>m.name===bundle.main_module).content_base64,'base64').toString();
-          const proxy=live.slice(live.indexOf('async function proxyAuthor'),live.indexOf('async function proxyAuthor')+6800);
-          for(const [i,section] of [...proxy.matchAll(/.{0,200}(?:409|X-KT126-Case|X-KT126-Revision|case\.edit|request\.text|scope-improve).{0,180}/g)].entries())
-           if(i<7)console.log('::notice::KT134_PROXY '+JSON.stringify(section[0]));
-          const client=live.indexOf('KT126Registry =');
-          if(client>=0)console.log('::notice::KT134_REGISTRY '+JSON.stringify(live.slice(client,client+1250)));
+          const proxy=live.slice(live.indexOf('async function proxyAuthor'),live.indexOf('async function proxyAuthor')+11000);
+          const lines=proxy.split('\n');
+          for(const [i,l] of lines.entries())if(l.includes('409')||l.includes('revision')||l.includes('authorFetch(')){
+            const printable=lines.slice(Math.max(0,i-1),i+2).join(' ').replace(/\\u([\da-f]{4})/gi,(_,hex)=>String.fromCodePoint(parseInt(hex,16)));
+            console.log('::notice::KT134_PROXY '+printable.slice(0,800));
+          }
           const settings=await get('/workers/scripts/'+kt125+'/settings');
           const db=settings.bindings.find(b=>b.name==='KT125_DB')?.id;
           async function select(sql,params){
