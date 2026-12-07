@@ -348,7 +348,11 @@ export function createKt134NativeAutomaticHandler({
   if(!sessionToken)return respond({error:'KT125_LOGIN_REQUIRED'},401);
   const run=async(onProgress,onActivity=()=>{},onReviewProgress=()=>{})=>{
    let phase='NORMATIVE_MASTER', documentIndex=0, reviewLocation=null;
-   let checkpoint,completedReviews=0,requestedReviews=0;
+   let checkpoint,completedReviews=0,completedMerges=0,requestedReviews=0;
+   const beforeInvoke=()=>{
+    if(streaming&&requestedReviews>=8)err('KT134_ORIGINAL_WAVE_COMPLETE');
+    requestedReviews++;
+   };
    const activity=(code,label)=>{
     phase=code;
     onActivity(label);
@@ -358,7 +362,13 @@ export function createKt134NativeAutomaticHandler({
    const normative=await getNormative();
    const eg=createKt134EgStage45Bridge({
      workerBase:egWorkerBase,accessToken:egAccessToken,
-     fetchImpl
+     fetchImpl,
+     async checkpointMerge(input){
+      if(!checkpoint)return input.invoke();
+      const result=await checkpoint.merge({...input,beforeInvoke});
+      completedMerges++;
+      return result;
+     }
    });
    let originalEvidence;
    const loadOriginalEvidence=async revision=>{
@@ -379,10 +389,7 @@ export function createKt134NativeAutomaticHandler({
          ' · '+(role==='author'?'ЕГ Автор':'рецензент'));
         const input={role,page};
         const receipt=checkpoint?await checkpoint.review({...input,identity,invoke:eg.reviewOriginalPage,
-         beforeInvoke(){
-          if(streaming&&requestedReviews>=8)err('KT134_ORIGINAL_WAVE_COMPLETE');
-          requestedReviews++;
-         }}):await eg.reviewOriginalPage(input);
+         beforeInvoke}):await eg.reviewOriginalPage(input);
         completedReviews++;
         onReviewProgress({completedReviews,
          percent:20+Math.min(19,Math.floor(20*((page.pageNumber-1)+(role==='reviewer'?1:0.5))/page.pageCount))});
@@ -472,8 +479,8 @@ export function createKt134NativeAutomaticHandler({
    const code=/^[A-Z0-9_]{4,85}$/.test(error?.code||'')?
      error.code:'KT134_'+phase+'_UNAVAILABLE';
    if(streaming&&checkpoint&&['KT134_ORIGINAL_WAVE_COMPLETE','KT134_ORIGINAL_CHECKPOINT_CHANGED',
-      'EG_TRANSPORT_INTERRUPTED','EG_ORIGINAL_PAGE_TEMPORARY_FAILURE'].includes(code))
-    return respond({status:'review_continues',completedReviews,reason:code},202);
+      'EG_TRANSPORT_INTERRUPTED','EG_ORIGINAL_PAGE_TEMPORARY_FAILURE','EG_ORIGINAL_MERGE_TEMPORARY_FAILURE'].includes(code))
+    return respond({status:'review_continues',completedReviews:completedReviews+completedMerges,reason:code},202);
    const status=code==='KT125_LOGIN_REQUIRED'?401:
     ['KT125_CASE_ACCESS_DENIED','KT125_CASE_EDIT_ACCESS_NOT_VERIFIED'].includes(code)?403:422;
    const kind=['TypeError','RangeError','SyntaxError','AbortError','TimeoutError'].includes(error?.name)?error.name:undefined;

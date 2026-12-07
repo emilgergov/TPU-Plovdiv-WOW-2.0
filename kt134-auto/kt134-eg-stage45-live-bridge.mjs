@@ -31,7 +31,7 @@ function fitStage5Request(request,maxBytes){
  return candidate(low);
 }
 export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
-  stage4RequestFactory}={}){
+  stage4RequestFactory,checkpointMerge}={}){
  if(!/^https:\/\//u.test(workerBase||'')||!value(accessToken)||
     typeof fetchImpl!=='function'||(stage4RequestFactory!==undefined&&typeof stage4RequestFactory!=='function'))
    invalid('EG_BRIDGE_NOT_CONFIGURED');
@@ -130,13 +130,19 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
    protectedAreas:intersections(protectedAreas)}:gis};
  };
  const mergeReview=async(role,body)=>{
+  const invoke=async()=>{
   const response=await requestEg('/kt134/original-page-review',{
    method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'text/plain',
     'X-KT134-Review-Role':role,'X-KT134-Text-Part':'1','X-KT134-Merge-Review':'1'},
    body:JSON.stringify(body)
   },role);
-  if(!response.ok)invalid('EG_ORIGINAL_MERGE_FAILED');
+  if(!response.ok){
+   if([429,502,503,504].includes(response.status))invalid('EG_ORIGINAL_MERGE_TEMPORARY_FAILURE');
+   invalid('EG_ORIGINAL_MERGE_FAILED');
+  }
   return response.json();
+  };
+  return checkpointMerge?checkpointMerge({role,body,invoke}):invoke();
  };
  return Object.freeze({
   async reviewOriginalPage({role,page}){
@@ -305,8 +311,13 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
     let result;
     if(stage5Request.caseContext.originalReviews?.length){
       if(byteSize(stage5Request)>1_000_000){
-        if(!stage5Request.caseContext.originalReviews.every(item=>item.author?.every(page=>page.aggregate===true)))
-          stage5Request.caseContext.originalReviews=await mergeOriginalReviews(x.originalReviews,mergeReview);
+        const isAggregate=item=>item.author?.every(page=>page.aggregate===true)&&
+          item.reviewer?.every(page=>page.aggregate===true);
+        const accepted=stage5Request.caseContext.originalReviews;
+        const raw=accepted.filter(item=>!isAggregate(item));
+        if(raw.length)stage5Request.caseContext.originalReviews=[
+          ...await mergeOriginalReviews(raw,mergeReview),...accepted.filter(isAggregate)
+        ];
         if(byteSize(stage5Request)>1_000_000){
           const mergedTexts=await mergeSourceTexts(stage5Request.caseContext.documents);
           if(mergedTexts.length){

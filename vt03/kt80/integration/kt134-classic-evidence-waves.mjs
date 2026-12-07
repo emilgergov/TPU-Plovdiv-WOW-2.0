@@ -44,6 +44,7 @@ export async function reviewClassicEvidence({documents,caseContext,send,current,
  const result={filename:'Поетапен преглед на оригиналните текстове',archive:null};
  for(const role of roles){
   let previous='',entries=[],chain='',batches=0,sections=0;
+  const sealed=[];
   let requestId=newRequestId();
   const base={...caseContext,task:'kt134_classic_evidence_part',role};
   async function flush(){
@@ -57,7 +58,7 @@ export async function reviewClassicEvidence({documents,caseContext,send,current,
    if(receipt.inputSha256!==expected||receipt.caseId!==base.caseId||receipt.requestId!==packet.requestId||
       receipt.evidenceRevision!==base.evidenceRevision||receipt.role!==role||
       receipt.status!=='reviewed'||typeof receipt.findings!=='string'||
-      !receipt.findings.trim()||bytes(receipt.findings)>4096)
+      !receipt.findings.trim())
     throw new Error('Получен е непълен резултат от поетапния преглед.');
    chain=await digest([role,chain,expected]);
    batches++;sections+=entries.length;
@@ -74,6 +75,10 @@ export async function reviewClassicEvidence({documents,caseContext,send,current,
    for(const part of text?partitionReviewText(text):['']){
     const entry={source,index,section:++section,text:part};
     if(entries.length&&bytes({...base,requestId,previous,entries:[...entries,entry]})>16384)await flush();
+    if(previous&&bytes({...base,requestId,previous,entries:[entry]})>16384){
+     sealed.push(previous);
+     previous='';
+    }
     if(bytes({...base,requestId,previous,entries:[entry]})>16384)
      throw new Error('Идентификаторът на документа надхвърля техническия капацитет на порцията.');
     entries.push(entry);
@@ -82,7 +87,7 @@ export async function reviewClassicEvidence({documents,caseContext,send,current,
   if(entries.length)await flush();
   result[role]=[{documentId:'KT134_CLASSIC_TEXT_MERGE',pageNumber:1,aggregate:true,
    status:'reviewed',coverage:{pages:documents.length,sections,batches,sha256:chain},findings:'Прегледани текстове: '+documents.length+
-    '. Обобщението подлежи на сверка с оригиналите.\n'+previous}];
+    '. Обобщението подлежи на сверка с оригиналите.\n'+[...sealed,previous].filter(Boolean).join('\n\n')}];
  }
  return [result];
 }

@@ -42,3 +42,41 @@ test('secondary processing fails when EG cannot attest the original bytes',async
   async(role)=>({role,status:'reviewed',findings:'Непотвърдено',inputSha256:'0'.repeat(64)})),
  /EG_ORIGINAL_MERGE_INCOMPLETE/);
 });
+
+test('valid oversized merge receipts are retained intact in both transport implementations',async()=>{
+ const {mergeOriginalReviews}=await import('./kt134-merge-original-reviews.mjs');
+ const {reviewClassicEvidence}=await import('../vt03/kt80/integration/kt134-classic-evidence-waves.mjs');
+ const findings='Ж'.repeat(8500)+' непрекъснат край';
+ const documents=Array.from({length:15},(_,index)=>({source:'source-'+index,text:('Текст '+index+' ').repeat(950)}));
+ const originals=documents.map(({source,text})=>{
+  const page={documentId:source,pageNumber:1,status:'reviewed',findings:text};
+  return {filename:source,author:[page],reviewer:[page]};
+ });
+ const delivered={author:new Map(),reviewer:new Map()};
+ const largeReceipt=async(role,body)=>{
+  assert.ok(new TextEncoder().encode(JSON.stringify(body)).length<=16384);
+  for(const entry of body.entries){
+   const key=entry.documentId??entry.source;
+   delivered[role].set(key,(delivered[role].get(key)||'')+(entry.findings??entry.text));
+  }
+  return {role,status:'reviewed',findings,inputSha256:await digest(body)};
+ };
+ let id=0;
+ for(const run of [
+  ()=>mergeOriginalReviews(originals,largeReceipt),
+  ()=>reviewClassicEvidence({documents,caseContext:{caseId:'case',evidenceRevision:2},
+   current:()=>true,newRequestId:()=>String(++id),async send(packet){
+    const {role,caseId,requestId,evidenceRevision,previous,entries}=packet;
+    return Response.json({...await largeReceipt(role,{previous,entries}),caseId,requestId,evidenceRevision});
+   }})
+ ]){
+  for(const map of Object.values(delivered))map.clear();
+  const [result]=await run();
+  for(const role of ['author','reviewer']){
+   assert.deepEqual([...delivered[role]],documents.map(({source,text})=>[source,text]));
+   assert.equal(result[role][0].coverage.pages,documents.length);
+   assert.ok(result[role][0].coverage.batches>1);
+   assert.equal(result[role][0].findings.split(findings).length-1,result[role][0].coverage.batches);
+  }
+ }
+});
