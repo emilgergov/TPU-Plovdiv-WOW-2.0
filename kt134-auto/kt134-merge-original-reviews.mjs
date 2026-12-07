@@ -1,3 +1,5 @@
+export {partitionReviewText} from '../vt03/kt80/integration/kt134-partition-review-text.mjs';
+import {partitionReviewText} from '../vt03/kt80/integration/kt134-partition-review-text.mjs';
 import {ORIGINAL_TEXT_PART_BYTES} from './kt134-original-dossier-review.mjs';
 
 const encoder=new TextEncoder();
@@ -43,23 +45,15 @@ export async function mergeOriginalReviews(originals,merge){
      pageNumber:part.pageNumber,status:part.status};
     // Partition a single exceptionally long review too. Splitting by code
     // point preserves Unicode and the JSON budget also includes escaping.
-    let findings='',section=1;
-    const queue=async()=>{
+    let section=1;
+    for(const findings of partitionReviewText(part.findings)){
      const item={...reference,section:section++,findings};
      const candidate={previous:state.summary,entries:[...state.entries,item]};
      if(payloadBytes(candidate)>ORIGINAL_TEXT_PART_BYTES)await flush(role);
      if(payloadBytes({previous:state.summary,entries:[item]})>ORIGINAL_TEXT_PART_BYTES)
       fail('EG_ORIGINAL_MERGE_METADATA_TOO_LARGE');
      state.entries.push(item);
-    };
-    let bytes=0;
-    for(const point of part.findings){
-     const pointBytes=encoder.encode(JSON.stringify(point)).length-2;
-     if(bytes+pointBytes>summaryBytes){await queue();findings='';bytes=0;}
-     findings+=point;
-     bytes+=pointBytes;
     }
-    await queue();
     state.count++;
    }
   }

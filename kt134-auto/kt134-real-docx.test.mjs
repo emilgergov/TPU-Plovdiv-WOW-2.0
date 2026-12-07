@@ -31,3 +31,51 @@ test('real Word ZIP retains the approved institutional header, footer and logo',
  assert.doesNotMatch(xml,/\{\{(?:SUBJECT|DOCUMENT_TITLE|BODY_ANCHOR)\}\}/u);
  assert.match(xml,/<w:b\/>/u);assert.match(xml,/<w:i\/>/u);
 });
+
+test('large classic intake crosses the existing Stage4 proxy in waves before Word generation',async t=>{
+ const {reviewClassicEvidence}=await import('../vt03/kt80/integration/kt134-classic-evidence-waves.mjs');
+ const {default:worker}=await import('../cloudflare/ai-author-v27/src/worker.js');
+ const documents=Array.from({length:64},(_,i)=>({
+  source:'Документ '+i,text:'Ж😀 абзац\n'.repeat(1400)+'КРАЙ '+i
+ }));
+ assert.ok(Buffer.byteLength(JSON.stringify(documents))>1_000_000);
+ const delivered={author:new Map(),reviewer:new Map()};
+ t.mock.method(globalThis,'fetch',async (_url,options)=>{
+  const {input}=JSON.parse(options.body);
+  const review=JSON.parse(input[1].content[1].text);
+  for(const entry of review.entries){
+   const parts=delivered[activeRole];
+   parts.set(entry.index,(parts.get(entry.index)||'')+entry.text);
+  }
+  return Response.json({status:'completed',output:[{content:[{
+   type:'output_text',text:JSON.stringify({status:'reviewed',findings:'Синтетичен преглед'})
+  }]}]});
+ });
+ const caseId='7d895a17-e947-4c61-9f31-7e887cef0117',evidenceRevision=7;
+ let activeRole;
+ const calls=new Set();
+ const result=await reviewClassicEvidence({
+  documents,caseContext:{caseId,evidenceRevision},current:()=>true,newRequestId:()=>crypto.randomUUID(),
+  send:async packet=>{
+   // Simulate the existing KT125 request ceiling and per-operation identity.
+   assert.equal(packet.caseId,caseId);
+   assert.equal(packet.evidenceRevision,evidenceRevision);
+   assert.ok(!calls.has(packet.requestId));
+   calls.add(packet.requestId);
+   const body=JSON.stringify(packet);
+   assert.ok(Buffer.byteLength(body)<85000);
+   activeRole=packet.role;
+   return worker.fetch(new Request('https://author.example/stage4-proposal',{
+    method:'POST',headers:{Authorization:'Bearer synthetic'},body
+   }),{OPENAI_API_KEY:'synthetic',AI_AUTHOR_ACCESS_TOKEN:'synthetic'});
+  }
+ });
+ for(const role of Object.values(delivered))assert.deepEqual([...role.values()],documents.map(d=>d.text));
+ assert.ok(calls.size>2);
+ const fflate={zipSync,unzipSync};
+ const word=createDraftWordAdapter({fflate,templateWindow:{fflate}});
+ const doc=await word.buildDraft({caseId,status:'draft',panelId:17,
+  documentTitle:'Отговор по жалба',content:'Относно: преглед\n'+result[0].reviewer[0].findings});
+ const xml=new TextDecoder().decode(unzipSync(doc)['word/document.xml']);
+ assert.match(xml,/Прегледани текстове: 64/u);
+});

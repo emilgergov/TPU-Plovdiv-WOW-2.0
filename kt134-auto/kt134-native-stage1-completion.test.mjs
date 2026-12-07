@@ -79,3 +79,71 @@ test('reviewer must choose a real document, never a fake leader',async()=>{
  await assert.rejects(run({request:req()}),/KT134_STAGE1_LEADING_DOCUMENT_UNVERIFIED/);
  assert.equal(writes,0);
 });
+
+test('large E1 inputs reach both roles in bounded waves and stay complete in KT126 state',async()=>{
+ const {createKt134Stage1LeadingHandler}=await import('../cloudflare/ai-author-v27/src/kt134-stage1-leading.mjs');
+ const document_texts=Array.from({length:61},(_,i)=>({
+  source:'Документ-'+i+'.txt',
+  text:'Ж🙂 '.repeat(i===60?19000:700)+' край '+i
+ }));
+ const largeIntake={...intake,document_texts,files:document_texts.map(d=>({name:d.source}))};
+ assert.ok(Buffer.byteLength(JSON.stringify(largeIntake))>180000);
+ const delivered={author:new Map(),reviewer:new Map()};
+ const waveCounts=[];
+ const handler=createKt134Stage1LeadingHandler({fetchImpl:async(_url,options)=>{
+  const {input}=JSON.parse(options.body);
+  const role=input[0].content.startsWith('Ти си EG Автор')?'author':'reviewer';
+  const context=JSON.parse(input[1].content);
+  for(const d of context.documents){
+   const parts=delivered[role];
+   parts.set(d.id,(parts.get(d.id)||'')+d.text);
+  }
+  const last=context.documents.at(-1);
+  // Only the reviewer retains its running choice in the next wave.
+  const choice=role==='reviewer'&&context.previous?context.previous.leadingDocumentId:last.id;
+  const message={caseId:CASE,leadingDocumentId:choice,subject:'Предмет',scope:'Обхват',
+   rationale:'Мотиви',currentRequest:'Искане'};
+  return json({output:[{content:[{type:'output_text',text:JSON.stringify(message)}]}]});
+ }});
+ let saved;
+ const nativeFetch=async request=>{
+  assert.equal(request.headers.get('Cookie'),'kt125_session=synthetic');
+  const pathname=new URL(request.url).pathname;
+  if(pathname.endsWith('/source'))return json({file:{complete:1,sha256:HASH}});
+  if(pathname.endsWith('/state')){
+   saved=await request.json();
+   return json({record:{case_id:CASE,revision:2,internal_number:'EG-2026-000016'}});
+  }
+  return json({record:{case_id:CASE,revision:1,internal_number:'EG-2026-000016'},state:{}});
+ };
+ const complete=createKt134NativeStage1Completion({
+  nativeFetch,egAccessToken:'synthetic',
+  egFetch:async(url,init)=>{
+   assert.ok(Buffer.byteLength(init.body)<=98000);
+   waveCounts.push(JSON.parse(init.body).documents.length);
+   return handler(new Request(url,init),{OPENAI_API_KEY:'synthetic-api-key',AI_AUTHOR_ACCESS_TOKEN:'synthetic'});
+  }
+ });
+ const result=await complete({request:req({intake:largeIntake})});
+ assert.equal(result.status,'stage1_completed');
+ assert.equal(result.expertApproved,false);
+ assert.equal(saved.revision,1);
+ assert.ok(waveCounts.length>1);
+ for(const role of Object.values(delivered))assert.deepEqual([...role],document_texts.map(d=>[d.source,d.text]));
+ assert.deepEqual(saved.state.state.intake.document_texts,document_texts);
+ assert.deepEqual(saved.state.state.intake.files,largeIntake.files);
+});
+
+test('EG rejects a forged E1 continuation before asking either role',async()=>{
+ const {createKt134Stage1LeadingHandler}=await import('../cloudflare/ai-author-v27/src/kt134-stage1-leading.mjs');
+ const handle=createKt134Stage1LeadingHandler({fetchImpl:()=>assert.fail('provider called')});
+ const body={caseId:CASE,stage:1,projectOnly:true,archiveSha256:HASH,evidenceRevision:1,
+  documents:[{id:'current',fileName:'current.txt',text:'Актуален текст'}],
+  previous:{caseId:CASE,leadingDocumentId:'invented',subject:'Предмет',scope:'Обхват',
+   rationale:'Мотиви',currentRequest:'Искане'},previousProof:'a'.repeat(64)};
+ const result=await handle(new Request('https://eg.example/kt134/stage1-leading',{
+  method:'POST',headers:{Authorization:'Bearer synthetic'},body:JSON.stringify(body)
+ }),{OPENAI_API_KEY:'synthetic-api-key',AI_AUTHOR_ACCESS_TOKEN:'synthetic'});
+ assert.equal(result.status,422);
+ assert.equal((await result.json()).error,'INVALID_E1_PREVIOUS_CONTEXT');
+});

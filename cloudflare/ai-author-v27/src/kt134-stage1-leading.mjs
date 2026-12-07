@@ -3,6 +3,8 @@
  * of the ACTUAL uploaded documents initiates the current administrative task.
  * No human intermediate confirmations or invented source identifiers.
  */
+import {signQualification,verifyQualification} from './kt123-handoff-signature.mjs';
+
 const bad=(error,status=422)=>new Response(JSON.stringify({error}),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
 const clean=(x,n=2000)=>typeof x==='string'?x.trim().slice(0,n):'';
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -41,11 +43,24 @@ export function createKt134Stage1LeadingHandler({fetchImpl=fetch}={}){
      input?.stage!==1||input?.projectOnly!==true)return bad('INVALID_E1_CONTEXT');
   const ids=new Set(),sources=[];
   for(const d of documents){
-   const id=clean(d?.id,160),fileName=clean(d?.fileName,240),text=clean(d?.text,5000);
-   if(!id||!fileName||!text||ids.has(id))return bad('E1_DOCUMENT_SOURCE_INVALID');
+   const id=clean(d?.id,160),fileName=clean(d?.fileName,240),text=d?.text;
+   if(!id||!fileName||typeof text!=='string'||!text.length||(!d.part&&!text.trim())||ids.has(id))return bad('E1_DOCUMENT_SOURCE_INVALID');
    ids.add(id);
-   sources.push({id,fileName,text,date:clean(d.date,60),type:clean(d.type,120)});
+   sources.push({id,fileName,text,part:d.part,date:clean(d.date,60),type:clean(d.type,120)});
   }
+  const batched=input.archiveSha256!==undefined;
+  const signingKey=env.KT123_HANDOFF_SIGNING_KEY||env.OPENAI_API_KEY;
+  const context={caseId,evidenceRevision:input.evidenceRevision,subject:'KT134_E1_CONTINUATION',
+   scope:input.archiveSha256};
+  if(batched&&(!/^[a-f0-9]{64}$/i.test(input.archiveSha256)||
+      !Number.isSafeInteger(input.evidenceRevision)||input.evidenceRevision<0||
+      typeof signingKey!=='string'||signingKey.length<12))return bad('INVALID_E1_BATCH_CONTEXT');
+  const priorId=clean(input.previous?.leadingDocumentId,160);
+  const previous=input.previous&&validateKt134LeadingResponse(input.previous,caseId,[{id:priorId}]);
+  if(input.previous&&(!batched||!previous||
+     !await verifyQualification(previous,context,signingKey,input.previousProof)))
+   return bad('INVALID_E1_PREVIOUS_CONTEXT');
+  const candidates=previous?[...sources,{id:previous.leadingDocumentId}]:sources;
   // The same source set is supplied to author and reviewer. No intermediate expert prompts.
   async function ask(role,context){
    const system=role==='author'
@@ -57,19 +72,20 @@ export function createKt134Stage1LeadingHandler({fetchImpl=fetch}={}){
       method:'POST',signal:controller.signal,
       headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},
       body:JSON.stringify({model:'gpt-4.1-mini',store:false,max_output_tokens:1300,
-       input:[{role:'system',content:system},
-        {role:'user',content:JSON.stringify({caseId,documents:sources,...context})}]})
+       input:[{role:'system',content:system+(previous?' Сравни предходното предложение с всички нови порции. Запази избора само ако остава най-добре подкрепен; свържи порциите от един и същ документ по id.':'')},
+        {role:'user',content:JSON.stringify({caseId,documents:sources,previous,...context})}]})
     });
     if(!r.ok)return null;
     const x=await r.json();
-    return validateKt134LeadingResponse(safeObject(output(x)),caseId,sources);
+    return validateKt134LeadingResponse(safeObject(output(x)),caseId,candidates);
    }catch{return null}finally{clearTimeout(timer)}
   }
   const author=await ask('author',{});
   if(!author)return bad('EG_E1_AUTHOR_CRITICAL_UNAVAILABLE',503);
   const reviewer=await ask('reviewer',{authorProposal:author});
   const selected=reviewer||author;
-  return new Response(JSON.stringify({caseId,stage:1,status:'stage1_documentary_proposal',
+  const continuationProof=batched?await signQualification(selected,context,signingKey):undefined;
+  return new Response(JSON.stringify({caseId,stage:1,status:'stage1_documentary_proposal',continuationProof,
    selected,author,reviewer:reviewer||null,
    reviewerStatus:reviewer?'completed':'unavailable_nonblocking',
    sourceCount:sources.length,expertApproved:false,

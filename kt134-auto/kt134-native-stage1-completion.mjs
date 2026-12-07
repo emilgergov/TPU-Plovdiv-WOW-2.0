@@ -3,6 +3,8 @@
  * and original upload. Writes no separate registry/number, uses native KT125
  * cookie and native case ACL on every read + write.
  */
+import {partitionReviewText} from './kt134-merge-original-reviews.mjs';
+
 const NATIVE='https://tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev';
 const EG='https://tpu-plovdiv-kt134-eg-test.emilgergov.workers.dev';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -23,22 +25,17 @@ export function createKt134NativeStage1Completion({nativeFetch,egFetch,egAccessT
    fail('KT134_STAGE1_ORIGIN_REJECTED');
   const cookie=request.headers.get('cookie')||'';
   if(!cookie||cookie.length>8000)fail('KT125_LOGIN_REQUIRED');
-  if(Number(request.headers.get('content-length')||0)>180000)
-   fail('KT134_STAGE1_TOO_LARGE');
   let body;
-  try{const raw=await request.text();if(new TextEncoder().encode(raw).length>180000)
-   fail('KT134_STAGE1_TOO_LARGE');body=JSON.parse(raw)}catch(e){
-   fail(e?.code||'KT134_STAGE1_INVALID_JSON');
-  }
+  try{body=await request.json();}catch{fail('KT134_STAGE1_INVALID_JSON');}
   const caseId=str(body?.caseId,80),digest=str(body?.sha256,64);
   if(!uuid.test(caseId)||!sha.test(digest))fail('KT134_STAGE1_CASE_ORIGINAL_INVALID');
   const intake=plain(body.intake);
   const rawDocs=Array.isArray(intake.document_texts)?intake.document_texts:[];
-  if(!rawDocs.length||rawDocs.length>50)fail('KT134_STAGE1_DOCUMENTS_MISSING');
+  if(!rawDocs.length)fail('KT134_STAGE1_DOCUMENTS_MISSING');
   const docs=[],names=new Set();
   for(const d of rawDocs){
-   const name=str(d?.source,240),text=str(d?.text,8000);
-   if(!name||!text||names.has(name))fail('KT134_STAGE1_DOCUMENT_INVALID');
+   const name=typeof d?.source==='string'?d.source.trim():'',text=d?.text;
+   if(!name||name.length>160||typeof text!=='string'||!text.trim()||names.has(name))fail('KT134_STAGE1_DOCUMENT_INVALID');
    docs.push({id:name,fileName:name,text});names.add(name);
   }
   const target=NATIVE+'/kt126/registry/'+caseId;
@@ -68,12 +65,47 @@ export function createKt134NativeStage1Completion({nativeFetch,egFetch,egAccessT
    return {caseId,internalNumber:record.internal_number,
     status:'stage1_already_completed',leadingDocument:prior.globals.KT134AutomaticStage1.leadingDocument,
     registeredIn:'KT126_NATIVE_REGISTRY'};
-  const eg=await egFetch(EG+'/kt134/stage1-leading',{
+  const bytes=value=>new TextEncoder().encode(JSON.stringify(value)).length;
+  const envelope={stage:1,projectOnly:true,caseId};
+  let answer;
+  const wave={evidenceRevision:Number(record.revision),archiveSha256:digest};
+  async function send(documents,batchContext){
+   const eg=await egFetch(EG+'/kt134/stage1-leading',{
     method:'POST',headers:{Authorization:'Bearer '+egAccessToken,'Content-Type':'application/json'},
-    body:JSON.stringify({stage:1,projectOnly:true,caseId,documents:docs})
-  });
-  if(!eg.ok)fail('KT134_EG_STAGE1_ANALYSIS_FAILED');
-  const answer=await txt(eg,22000);
+    body:JSON.stringify({...envelope,documents,...batchContext})
+   });
+   if(!eg.ok)fail('KT134_EG_STAGE1_ANALYSIS_FAILED');
+   const result=await txt(eg,22000);
+   if(result.caseId!==caseId||result.status!=='stage1_documentary_proposal'||
+      !names.has(result.selected?.leadingDocumentId))
+    fail('KT134_STAGE1_LEADING_DOCUMENT_UNVERIFIED');
+   return result;
+  }
+  if(docs.length<=50&&docs.every(d=>d.text.length<=5000)&&bytes({...envelope,documents:docs})<=98000){
+   answer=await send(docs);
+  }else{
+   let batch=[],ids=new Set(),reviewerCompleted=true;
+   const context=()=>({...wave,...(answer?{previous:answer.selected,previousProof:answer.continuationProof}:{})});
+   async function flush(){
+    answer=await send(batch,context());
+    if(!answer.continuationProof)fail('KT134_STAGE1_CONTINUATION_INVALID');
+    reviewerCompleted&&=answer.reviewerStatus==='completed';
+    batch=[];ids=new Set();
+   }
+   for(const doc of docs){
+    let part=0;
+    for(const text of partitionReviewText(doc.text)){
+     const entry={...doc,text,part:++part};
+     if(ids.has(doc.id)||batch.length===50||
+        bytes({...envelope,...context(),documents:[...batch,entry]})>98000)
+      await flush();
+     batch.push(entry);
+     ids.add(doc.id);
+    }
+   }
+   if(batch.length)await flush();
+   if(!reviewerCompleted)answer={...answer,reviewerStatus:'unavailable_nonblocking'};
+  }
   const selected=plain(answer.selected);
   const leader=str(selected.leadingDocumentId,240);
   if(answer.caseId!==caseId||answer.status!=='stage1_documentary_proposal'||
@@ -88,12 +120,12 @@ export function createKt134NativeStage1Completion({nativeFetch,egFetch,egAccessT
   // and the classic workflow keys. Do not forge subject/scope confirmations.
   const normalized={
    archive_name:str(intake.archive_name,240),
-   files:Array.isArray(intake.files)?intake.files.slice(0,100):[],
-   document_texts:rawDocs.map(d=>({source:str(d.source,240),text:str(d.text,120000)})),
-   dossier_documents:Array.isArray(intake.dossier_documents)?intake.dossier_documents.slice(0,100):[],
+   files:Array.isArray(intake.files)?intake.files:[],
+   document_texts:docs.map(d=>({source:d.id,text:d.text})),
+   dossier_documents:Array.isArray(intake.dossier_documents)?intake.dossier_documents:[],
    classification:plain(intake.classification),
-   subject_candidates:Array.isArray(intake.subject_candidates)?intake.subject_candidates.slice(0,35):[],
-   all_parcels:Array.isArray(intake.all_parcels)?intake.all_parcels.slice(0,100):[]
+   subject_candidates:Array.isArray(intake.subject_candidates)?intake.subject_candidates:[],
+   all_parcels:Array.isArray(intake.all_parcels)?intake.all_parcels:[]
   };
   const state={
     ...prior,state:{...priorState,intake:normalized,leadingDocument:leading,

@@ -6,6 +6,8 @@ on:
       - kt134-large-dossier
     paths:
       - 'kt134-auto/**'
+      - 'vt03/kt80/integration/kt134-*-*.mjs'
+      - 'vt03/kt80/integration/*kt96-eg-ai-stage4-author.mjs'
       - 'cloudflare/ai-author-v27/src/**'
       - '.github/workflows/kt134-auto-unit-tests.yml'
   workflow_dispatch:

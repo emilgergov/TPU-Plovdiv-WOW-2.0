@@ -219,7 +219,7 @@ test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 M
     reviewerIntermediate:{caseId,intermediateConfirmed:true,reviewedText,selectedPanelId:19},
     reviewerIntermediateProof:'signed-review'
    });
-   return Response.json({caseId,draft:'Тестов проект',projectOnly:true,
+   return Response.json({caseId,draft:'Относно: Тестов проект\nМотиви по синтетичната преписка.',projectOnly:true,
     documentIssued:false,automaticReviewerIntermediate:true});
   }
  });
@@ -228,6 +228,18 @@ test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 M
  const result=await bridge.generateStage5Draft({caseId,revision:3,reviewerDecision:review.intermediateDecision});
  assert.equal(result.expertApproved,false);
  assert.equal(out[1].reviewerIntermediateProof,'signed-review');
+ const {zipSync,unzipSync}=await import('fflate');
+ const {createDraftWordAdapter}=await import('./kt134-auto-word-adapter.mjs');
+ const fflate={zipSync,unzipSync};
+ const previousWindow=Object.getOwnPropertyDescriptor(globalThis,'window');
+ globalThis.window={fflate};
+ t.after(()=>{
+  if(previousWindow)Object.defineProperty(globalThis,'window',previousWindow);
+  else delete globalThis.window;
+ });
+ const word=createDraftWordAdapter({fflate,templateWindow:globalThis.window});
+ const doc=await word.buildDraft(result);
+ assert.match(new TextDecoder().decode(unzipSync(doc)['word/document.xml']),/Тестов проект/u);
  for(const role of ['author','reviewer']){
   assert.equal(ordinal[role].size,set.length);
   for(const { [role]:[page] } of set)assert.equal(ordinal[role].get(page.documentId),page.findings);

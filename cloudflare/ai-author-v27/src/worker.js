@@ -299,6 +299,21 @@ async function handleStage4Proposal(request,env){
   if(!result)return reply({error:"Payload too large"},413);
   ({payload,bytes:payloadBytes}=result);
  }catch{return reply({error:"Invalid JSON"},400)}
+ if(payload?.task==="kt134_classic_evidence_part"){
+  const {caseId,requestId,evidenceRevision,role,previous,entries}=payload;
+  if(payloadBytes>ORIGINAL_TEXT_PART_BYTES)return reply({error:"Review part too large"},413);
+  if(typeof caseId!=="string"||!caseId||typeof requestId!=="string"||!requestId||
+     !["author","reviewer"].includes(role)||typeof previous!=="string"||!Array.isArray(entries)||!entries.length)
+   return reply({error:"Invalid review part"},400);
+  const reviewRequest=new Request(request.url,{method:"POST",headers:{
+   Authorization:request.headers.get("Authorization"),"Content-Type":"text/plain",
+   "X-KT134-Review-Role":role,"X-KT134-Text-Part":"1","X-KT134-Merge-Review":"1"
+  },body:JSON.stringify({previous,entries})});
+  const result=await handleKt134OriginalPage(reviewRequest,env);
+  if(!result.ok)return result;
+  const receipt=await result.json();
+  return reply({...receipt,caseId,requestId,evidenceRevision});
+ }
  if(payloadBytes>MAX_STAGE4_BYTES&&!(payload?.kt134AutomaticInterim===true&&
     Array.isArray(payload?.completeCaseEvidence?.originalReviews)&&payload.completeCaseEvidence.originalReviews.length))
   return reply({error:"Payload too large"},413);

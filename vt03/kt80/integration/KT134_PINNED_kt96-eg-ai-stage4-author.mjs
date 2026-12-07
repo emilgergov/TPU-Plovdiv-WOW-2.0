@@ -4,6 +4,7 @@
  * Required server contract: POST /stage4-proposal -> echoed caseId,
  * evidenceRevision, requestId and draft. No response identity -> no accepted draft.
  * Distinct experts' credentials never travel inside the case evidence payload. */
+import {reviewClassicEvidence} from './kt134-classic-evidence-waves.mjs';
 import {collectStageEvidence,verifyStageEvidence} from './kt95-stage-evidence-handoff.mjs';
 import {VERIFIED_ARTICLES,LOCKED_ARCHIVE,LOCKED_ARCHIVE_SHA256} from './v11-trusted-source-registry.mjs';
 
@@ -230,6 +231,22 @@ function boot(){
   };
   const activityTicket=window.KT80Busy?.start?.('ЕГ Автор → независим рецензент · Изготвяне и проверка на предложението…');
   try{
+   const docs=Array.isArray(w.intake?.document_texts)?w.intake.document_texts:[];
+   if(docs.length&&(request.completeCaseEvidence.sourceTextTruncated||stageBytes(request)>85000)){
+    let passwordForWave=firstPassword;
+    request.completeCaseEvidence.originalReviews=await reviewClassicEvidence({
+     documents:docs,
+     caseContext:{caseId:request.caseId,evidenceRevision:request.evidenceRevision},
+     current:()=>ticket===serial&&pendingSignature===caseIdentity().signature,
+     newRequestId:()=>window.crypto.randomUUID(),
+     send:async packet=>{
+      const response=await window.KT80EGSession.request(ENDPOINT,JSON.stringify(packet),passwordForWave);
+      passwordForWave=null;
+      return response;
+     }
+    });
+    firstPassword=null;
+   }
    const prepared=fitStage4Request(request);
    if(!prepared.payload){
     status.textContent='Доказателственият пакет е твърде голям и не може да бъде изпратен безопасно. Размер: '+prepared.bytes+' байта.';
