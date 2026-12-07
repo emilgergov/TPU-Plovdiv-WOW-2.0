@@ -2,7 +2,7 @@ name: KT134 identify authenticated case picker native contracts
 on:
   push:
     branches: [kt134-auto-mode-isolated, kt134-large-dossier]
-    paths: ['.github/workflows/kt134-native-case-picker-contract.yml']
+    paths: ['.github/workflows/kt134-native-case-picker-contract.yml', 'kt134-auto/kt125-state-chunks.mjs']
 permissions:
   contents: read
 jobs:
@@ -13,6 +13,9 @@ jobs:
       CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CF_ACCOUNT: "90df5489417e4b53179a852c446aeed1"
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Locate native KT125 authenticated cases endpoint source
         run: |
           node --input-type=module <<'NODE'
@@ -32,6 +35,31 @@ jobs:
           });
           fs.writeFileSync(process.env.RUNNER_TEMP+'/KT134_NATIVE_CASE_PICKER_CONTRACT.json',JSON.stringify({metadataOnly:true,rows},null,2)+'\n');
           console.log('metadata check completed');
+          NODE
+      - name: Validate the proposed storage patch against active KT125 without uploading it
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          import {patchKt125StateStorage} from './kt134-auto/kt125-state-chunks.mjs';
+          const scripts='https://api.cloudflare.com/client/v4/accounts/'+process.env.CF_ACCOUNT+'/workers/scripts/tpu-plovdiv-kt125-local-auth';
+          async function get(url){
+            const response=await fetch(url,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
+            const payload=await response.json();
+            assert.ok(response.ok&&payload.success,'Cloudflare metadata or source unavailable');
+            return payload.result;
+          }
+          const history=await get(scripts+'/deployments');
+          const versions=history.deployments[0].versions.filter(v=>v.percentage>0);
+          assert.equal(versions.length,1);
+          assert.equal(versions[0].percentage,100);
+          const active=await get(scripts.replace('/scripts/','/workers/')+'/versions/'+versions[0].version_id+'?include=modules');
+          assert.equal(active.modules?.length,1);
+          const source=Buffer.from(active.modules[0].content_base64,'base64').toString('utf8');
+          const candidate=patchKt125StateStorage(source);
+          execFileSync(process.execPath,['--input-type=module','--check'],{input:candidate,stdio:['pipe','ignore','ignore']});
+          console.log('The active KT125 module accepts the storage patch and parses. No upload or deployment.');
           NODE
       - name: Archive metadata without changing a branch
         uses: actions/upload-artifact@v4
