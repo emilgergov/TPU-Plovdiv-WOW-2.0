@@ -4,6 +4,7 @@ on:
     branches: [kt134-auto-mode-isolated, kt134-large-dossier]
     paths:
       - '.github/workflows/kt134-native-case-picker-contract.yml'
+      - '.github/workflows/kt134-auto-unit-tests.yml'
       - 'cloudflare/ai-author-v27/src/**'
       - 'kt134-auto/kt125-state-chunks.mjs'
       - 'kt134-auto/KT134_RELEASE_ACCEPTANCE.md'

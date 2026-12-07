@@ -10,6 +10,7 @@ on:
       - 'vt03/kt80/integration/*kt96-eg-ai-stage4-author.mjs'
       - 'cloudflare/ai-author-v27/src/**'
       - '.github/workflows/kt134-auto-unit-tests.yml'
+      - '.github/workflows/kt134-native-case-picker-contract.yml'
   workflow_dispatch:
 permissions:
   contents: read
