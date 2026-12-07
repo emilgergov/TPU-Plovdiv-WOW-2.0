@@ -48,6 +48,7 @@ jobs:
           import assert from 'node:assert/strict';
           import {execFileSync} from 'node:child_process';
           import {createHash} from 'node:crypto';
+          import {gzipSync} from 'node:zlib';
           import {readFileSync,writeFileSync} from 'node:fs';
           import {patchKt125ClassicStateClient,patchKt125StateRecovery,patchKt125StateStorage,patchKt125StateTransfer} from './kt134-auto/kt125-state-chunks.mjs';
           const scripts='https://api.cloudflare.com/client/v4/accounts/'+process.env.CF_ACCOUNT+'/workers/scripts/tpu-plovdiv-kt125-local-auth';
@@ -132,6 +133,12 @@ jobs:
                 if(sha256(local)!==module.sha256){
                   changedGatewayHtml.push(name);
                   const liveHtml=deployed.modules.find(item=>item.name===module.name);
+                  const liveText=Buffer.from(liveHtml.content_base64,'base64').toString();
+                  if(['KT134_CINEMATIC_AUTOMATIC_PREVIEW.html','KT134_CINEMATIC_DASHBOARD_PREVIEW.html'].includes(name)){
+                    const blocks=[...liveText.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi)].map(m=>m[0]);
+                    const data=gzipSync(JSON.stringify({id,name,blocks})).toString('base64').match(/.{1,2400}/g);
+                    data.forEach((chunk,index)=>console.log('::notice::KT134_STYLE '+name+' '+index+' '+data.length+' '+chunk));
+                  }
                   if(styles(local.toString())!==styles(Buffer.from(liveHtml.content_base64,'base64').toString()))
                     changedGatewayStyles.push(name);
                 }
