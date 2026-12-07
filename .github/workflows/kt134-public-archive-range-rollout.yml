@@ -1,7 +1,7 @@
 name: KT134 controlled Worker rollout
 on:
   push:
-    branches: [work/kt134-explicit-stage5-action, work/kt134-beaaffa7-rollout, work/kt134-original-read-rollout, work/kt134-review-resume-rollout, work/kt134-evidence-merge-rollout]
+    branches: [work/kt134-explicit-stage5-action, work/kt134-beaaffa7-rollout, work/kt134-original-read-rollout, work/kt134-review-resume-rollout, work/kt134-evidence-merge-rollout, work/kt134-classic-gis-rollout]
     paths: ['.github/workflows/kt134-public-archive-range-rollout.yml']
 permissions:
   contents: read
@@ -317,6 +317,48 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: KT134-EVIDENCE-MERGE-ROLLBACK
+          path: ${{ runner.temp }}/KT134-ROLLOUT.json
+          if-no-files-found: error
+      - name: Activate in order and restore affected versions if a smoke test fails
+        run: node kt134-auto/kt134-approved-rollout.mjs activate
+
+  classic-parcel-handoff:
+    if: github.ref_name == 'work/kt134-classic-gis-rollout'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      APPROVED_SHA: fca84ee6ca22b6db1d8708dd0776c9ed42e88efb
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: fca84ee6ca22b6db1d8708dd0776c9ed42e88efb
+          path: approved
+          persist-credentials: false
+      - name: Require successful regression checks for the exact artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47840691221" --jq .conclusion)" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47840691221" --jq .head_sha)" = "$APPROVED_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          name: KT134-EVIDENCE-MERGE-ROLLBACK
+          run-id: 47834897808
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous
+      - name: Stage only the classic facade with the tested GIS scripts
+        run: node kt134-auto/kt134-approved-rollout.mjs stage-classic-gis
+      - name: Preserve the previous gateway and peer allocations
+        uses: actions/upload-artifact@v4
+        with:
+          name: KT134-CLASSIC-GIS-ROLLBACK
           path: ${{ runner.temp }}/KT134-ROLLOUT.json
           if-no-files-found: error
       - name: Activate in order and restore affected versions if a smoke test fails

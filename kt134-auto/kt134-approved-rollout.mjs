@@ -18,6 +18,10 @@ const author='tpu-plovdiv-ai-author-v27';
 const eg='tpu-plovdiv-kt134-eg-test';
 const order=[author,eg,native,gateway];
 const mergeOrder=[author,eg,facade,gateway];
+const classicGisScripts=[
+ 'vt03/kt80/KT83_WORKFLOW_CASE_V591.js',
+ 'vt03/kt80/KT82_STAGE3_CONSOLIDATED_V600.js'
+];
 const sha256=value=>createHash('sha256').update(value).digest('hex');
 const json=async path=>JSON.parse(await readFile(path,'utf8'));
 
@@ -80,7 +84,7 @@ async function upload(worker,base,code){
 const routes={
  [author]:['/health'],[eg]:['/health','/legal-archive-health'],
  [native]:['/auth/login'],[facade]:['/auth/login','/__kt133_approved_visuals.css',
-  '/module/vt03/kt80/integration/kt134-classic-evidence-waves.mjs'],[gateway]:['/auth/login','/kt134/dashboard?preview=cinematic','/kt134/final-test?embedded=1&preview=cinematic',
+  '/module/vt03/kt80/integration/kt134-classic-evidence-waves.mjs',...classicGisScripts.map(path=>'/module/'+path)],[gateway]:['/auth/login','/kt134/dashboard?preview=cinematic','/kt134/final-test?embedded=1&preview=cinematic',
   '/kt134/automatic-health','/kt134/native-authorization-health','/kt134/profile?preview=cinematic',
   '/__kt133_institutional_word.mjs']
 };
@@ -240,6 +244,50 @@ async function stageReadHotfix(){
   records},null,2)+'\n');
 }
 
+async function stageClassicGis(){
+ const prior=await json(join(temp,'previous','KT134-ROLLOUT.json'));
+ assert.equal(prior.sha,'a0ce7dc6f95618d9fd98e0337346a4f8e829f66b');
+ assert.deepEqual(prior.records.map(entry=>entry.worker),mergeOrder);
+ const active=Object.fromEntries([
+  ...prior.peers.map(peer=>[peer.worker,peer.allocation]),
+  ...prior.records.map(entry=>[entry.worker,allocationFor(entry,entry.next)])
+ ]);
+ for(const [worker,expected] of Object.entries(active))await expectAllocation(worker,expected);
+ const before=active[facade];
+ const base=await version(facade,before.find(row=>row.percentage===100).version_id);
+ const main=base.modules.find(item=>item.name===base.main_module);
+ const original=Buffer.from(main.content_base64,'base64').toString('utf8');
+ const anchor='const response=await __kt133Core.fetch(request,env,ctx);';
+ assert.equal(original.split(anchor).length,2,'Classic facade response anchor');
+ assert.ok(original.includes('sealed.push(previous)'),'Existing classic merge hook must stay active');
+ const assets=Object.fromEntries(await Promise.all(classicGisScripts.map(async path=>{
+  const source=await readFile(join('approved',path),'utf8');
+  assert.ok(source.includes('KT80HandoffConfirmedParcels'),path+' missing tested handoff');
+  return ['/module/'+path,source];
+ })));
+ const patch=`
+  if(request.method==='GET'&&response.ok&&
+     /javascript|ecmascript/.test(response.headers.get('content-type')||'')){
+   const asset=${JSON.stringify(assets)}[new URL(request.url).pathname];
+   if(asset!==undefined){
+    await response.body?.cancel().catch(()=>{});
+    const headers=new Headers(response.headers);
+    for(const name of ['content-length','content-encoding','etag','last-modified'])headers.delete(name);
+    headers.set('cache-control','no-store, private');
+    return new Response(asset,{status:response.status,headers});
+   }
+  }
+  `;
+ const source=original.replace(anchor,()=>anchor+patch);
+ const code={main_module:base.main_module,modules:base.modules.map(item=>
+  item===main?{...item,content_base64:Buffer.from(source).toString('base64')}:item)};
+ const probes=await smoke(facade);
+ const next=await upload(facade,base,code);
+ const peers=order.map(worker=>({worker,allocation:active[worker]}));
+ await writeFile(manifestPath,JSON.stringify({sha,facadeAllocation:before,peers,classicGis:true,
+  records:[{worker:facade,before,next,smoke:probes}]},null,2)+'\n');
+}
+
 function allocationFor(record,id){
  return [{version_id:id,percentage:100},...record.before.filter(row=>row.percentage===0)];
 }
@@ -250,7 +298,7 @@ async function deploy(worker,versions){
 async function activate(){
  const manifest=await json(manifestPath);
  assert.equal(manifest.sha,sha);
- assert.deepEqual(manifest.records.map(r=>r.worker),manifest.mergeHotfix?mergeOrder:manifest.peers?[gateway]:order);
+ assert.deepEqual(manifest.records.map(r=>r.worker),manifest.classicGis?[facade]:manifest.mergeHotfix?mergeOrder:manifest.peers?[gateway]:order);
  for(const peer of manifest.peers??[])await expectAllocation(peer.worker,peer.allocation);
  await expectAllocation(facade,manifest.facadeAllocation);
  for(const entry of manifest.records)await expectAllocation(entry.worker,entry.before);
@@ -263,7 +311,7 @@ async function activate(){
    assert.deepEqual(await smoke(entry.worker),entry.smoke,entry.worker+' public route regression');
    console.log('Active and smoke-tested',entry.worker,entry.next);
   }
-  if(!manifest.mergeHotfix)await expectAllocation(facade,manifest.facadeAllocation);
+  if(!manifest.records.some(entry=>entry.worker===facade))await expectAllocation(facade,manifest.facadeAllocation);
   for(const peer of manifest.peers??[])await expectAllocation(peer.worker,peer.allocation);
   for(const entry of manifest.records){
    await expectAllocation(entry.worker,allocationFor(entry,entry.next));
@@ -288,6 +336,7 @@ async function activate(){
 try {
  if(process.argv[2]==='stage')await stage();
  else if(['stage-read-hotfix','stage-resume-hotfix','stage-merge-hotfix'].includes(process.argv[2]))await stageReadHotfix();
+ else if(process.argv[2]==='stage-classic-gis')await stageClassicGis();
  else if(process.argv[2]==='activate')await activate();
  else assert.fail('Expected stage or activate');
 }catch(error){
