@@ -232,7 +232,10 @@ export default {
    headers.set('X-Frame-Options','DENY');
    const response=new Response(profile.body,{status:profile.status,headers});
    return new HTMLRewriter()
-    .on('a[href="/module/"],a[href="/module"]',{element(el){el.setAttribute('href','/kt134/dashboard'+previewQuery);}})
+    .on('a[href="/module/"],a[href="/module"]',{element(el){
+     if(cinematic)el.setInnerContent('Към работното табло');
+     el.setAttribute('href','/kt134/dashboard'+previewQuery);
+    }})
     .on('a[href="/member"]',{element(el){el.setAttribute('href','/kt134/profile'+previewQuery);}})
     .on('head',{element(el){el.append('<style>body{background:radial-gradient(ellipse at 15% 70%,#235944,transparent 55%),#0a251b!important}main{width:min(92%,580px)!important;margin-inline:auto!important}h1{font-family:Georgia,serif!important;color:#f6d698!important}a[href^="/kt134/dashboard"]{background:linear-gradient(#ffe9b2,#d7a33e)!important;color:#102b22!important;border-radius:12px}'+(cinematic?cinematicAccountBackdrop:'')+'</style>',{html:true});}})
     .transform(response);
