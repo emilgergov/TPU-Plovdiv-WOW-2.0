@@ -2,6 +2,23 @@ import {partitionReviewText} from './kt134-partition-review-text.mjs';
 
 const bytes=value=>new TextEncoder().encode(JSON.stringify(value)).length;
 
+export function classicEvidenceSources(intake,observations){
+ const extracted=Array.isArray(intake?.document_texts)?intake.document_texts:[];
+ const records=[];
+ for(const [kind,rows] of Object.entries({
+  observations,documentRecords:intake?.dossier_documents,pageTexts:intake?.page_text_index,
+  attachments:intake?.files,classification:intake?.classification?[intake.classification]:[]
+ })){
+  if(!Array.isArray(rows))continue;
+  for(const [index,evidence] of rows.entries()){
+   records.push({source:'KT134_STRUCTURED:'+kind+':'+index,
+    text:JSON.stringify({kind,index,evidence})});
+  }
+ }
+ return [...extracted,...records];
+}
+
+
 // Keep every wave below the existing protected proxy / EG request budgets.
 // The browser retains original texts and independently accumulates both roles.
 export async function reviewClassicEvidence({documents,caseContext,send,current,newRequestId}){

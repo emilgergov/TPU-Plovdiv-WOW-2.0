@@ -33,11 +33,15 @@ test('real Word ZIP retains the approved institutional header, footer and logo',
 });
 
 test('large classic intake crosses the existing Stage4 proxy in waves before Word generation',async t=>{
- const {reviewClassicEvidence}=await import('../vt03/kt80/integration/kt134-classic-evidence-waves.mjs');
+ const {classicEvidenceSources,reviewClassicEvidence}=await import('../vt03/kt80/integration/kt134-classic-evidence-waves.mjs');
  const {default:worker}=await import('../cloudflare/ai-author-v27/src/worker.js');
- const documents=Array.from({length:64},(_,i)=>({
+ const extracted=Array.from({length:64},(_,i)=>({
   source:'Документ '+i,text:'Ж😀 абзац\n'.repeat(1400)+'КРАЙ '+i
  }));
+ const observations=[{factId:'F1',sourceId:'Документ 63',value:'структуриран факт'}];
+ const documents=classicEvidenceSources({document_texts:extracted},observations);
+ assert.equal(documents.length,65);
+ assert.deepEqual(JSON.parse(documents.at(-1).text).evidence,observations[0]);
  assert.ok(Buffer.byteLength(JSON.stringify(documents))>1_000_000);
  const delivered={author:new Map(),reviewer:new Map()};
  t.mock.method(globalThis,'fetch',async (_url,options)=>{
@@ -77,5 +81,5 @@ test('large classic intake crosses the existing Stage4 proxy in waves before Wor
  const doc=await word.buildDraft({caseId,status:'draft',panelId:17,
   documentTitle:'Отговор по жалба',content:'Относно: преглед\n'+result[0].reviewer[0].findings});
  const xml=new TextDecoder().decode(unzipSync(doc)['word/document.xml']);
- assert.match(xml,/Прегледани текстове: 64/u);
+ assert.match(xml,/Прегледани текстове: 65/u);
 });
