@@ -32,7 +32,13 @@ jobs:
       - name: Install isolated DOCX test dependency
         run: npm install --no-save --ignore-scripts --no-audit --no-fund fflate@0.8.2 jsdom@26.1.0
       - name: Unit and actual ZIP/DOCX tests with synthetic dossiers only
-        run: node --test kt134-auto/*.test.mjs
+        run: |
+          if ! node --test kt134-auto/*.test.mjs > "$RUNNER_TEMP/kt134-tests.log" 2>&1; then
+            cat "$RUNNER_TEMP/kt134-tests.log"
+            awk '/^not ok / {print "::error::" $0}' "$RUNNER_TEMP/kt134-tests.log"
+            exit 1
+          fi
+          tail -10 "$RUNNER_TEMP/kt134-tests.log"
       - name: Check KT133 and KT134 protected route contracts
         run: |
           node tests/kt134-kt133-integration-gate.cjs

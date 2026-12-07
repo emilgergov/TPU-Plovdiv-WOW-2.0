@@ -124,7 +124,8 @@ test('archive handoff respects a manually selected valid parcel',async t=>{
 test('actual classic entry shows elapsed EG activity, preserves the expert override and reports technical failure',async t=>{
  const {window,doc,$,state,stage2}=await workbench();
  t.after(()=>window.close());
- let deliver,called=false;
+ let deliver,called=false,clock=0;
+ Object.defineProperty(window.performance,'now',{value:()=>clock});
  window.fetch=async(url,options)=>{
   if(caseStatus(url))return caseVersion();
   called=true;
@@ -143,8 +144,9 @@ test('actual classic entry shows elapsed EG activity, preserves the expert overr
  assert.equal($('kt82GateConfirm').disabled,true);
  assert.match(doc.querySelector('.kt134-gate-activity').textContent,/ЕГ Авторът анализира предмета и обхвата/u);
  assert.equal(doc.querySelector('.kt134-gate-activity time').textContent,'00:00');
+ clock=1000;
  await new Promise(resolve=>window.setTimeout(resolve,1100));
- assert.match(doc.querySelector('.kt134-gate-activity time').textContent,/^00:0[1-9]$/);
+ assert.equal(doc.querySelector('.kt134-gate-activity time').textContent,'00:01');
  $('kt82GateChoice').value='NOT_REQUIRED';
  $('kt82GateChoice').dispatchEvent(new window.Event('change'));
  deliver(Response.json({decision:'REQUIRED',reason:'Относим пространствен въпрос.',spatialVerification:'NOT_PERFORMED'}));
