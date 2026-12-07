@@ -179,3 +179,58 @@ test('legacy KT125 original reads preserve authorization and bytes above 1 MB wi
  assert.deepEqual(requests,[[0,'?count='+parts],
   ...Array.from({length:parts},(_,i)=>[i,''])]);
 });
+
+test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 MB of receipts',async t=>{
+ const set=Array.from({length:78},(_,i)=>{
+  const page={documentId:'D'+i,pageNumber:1,status:'reviewed'};
+  return {filename:'document-'+i+'.txt',author:[{...page,findings:'А'.repeat(3600)}],
+   reviewer:[{...page,findings:'Р'.repeat(3600)}]};
+ });
+ const wireBytes=value=>encoder.encode(JSON.stringify(value)).length;
+ assert.ok(wireBytes(set)>1_000_000);
+ const ordinal={author:new Map(),reviewer:new Map()};
+ t.mock.method(globalThis,'fetch',async (_url,options)=>{
+  const input=JSON.parse(options.body).input;
+  const merge=input[1].content[1].text;
+  assert.ok(encoder.encode(merge).length<=ORIGINAL_TEXT_PART_BYTES);
+  const x=JSON.parse(merge);
+  const role=x.entries[0].findings.startsWith('А')?'author':'reviewer';
+  for(const entry of x.entries){
+   const parts=ordinal[role];
+   parts.set(entry.documentId,(parts.get(entry.documentId)||'')+entry.findings);
+  }
+  return Response.json({status:'completed',output:[{content:[{
+   type:'output_text',text:JSON.stringify({status:'reviewed',findings:'Обобщение '+role})
+  }]}]});
+ });
+ const out=[];
+ const reviewedText='ИЗБРАН ПАНЕЛ: 19 — Произнасяне по възражение';
+ const bridge=createKt134EgStage45Bridge({
+  workerBase:base,accessToken:env.AI_AUTHOR_ACCESS_TOKEN,
+  stage4RequestFactory:()=>({task:'draft_normative_proposal',caseId,subject:'Искане',
+   scope:'Предмет на проверката',parcelIds:[],requestId:'synthetic',evidenceRevision:3,completeCaseEvidence:{}}),
+  fetchImpl:async(url,options)=>{
+   if(url.endsWith(path))return author.fetch(new Request(url,options),env);
+   const payload=JSON.parse(options.body);
+   assert.ok(wireBytes(payload)<1_000_000);
+   out.push(payload);
+   if(url.endsWith('/stage4-proposal'))return Response.json({
+    caseId,evidenceRevision:3,authorDraft:reviewedText,draft:reviewedText,
+    reviewerIntermediate:{caseId,intermediateConfirmed:true,reviewedText,selectedPanelId:19},
+    reviewerIntermediateProof:'signed-review'
+   });
+   return Response.json({caseId,draft:'Тестов проект',projectOnly:true,
+    documentIssued:false,automaticReviewerIntermediate:true});
+  }
+ });
+ const proposal=await bridge.invokeAuthor({caseId,revision:3,evidence:{originalReviews:set}});
+ const review=await bridge.invokeReviewer({caseId,revision:3,authorProposal:proposal});
+ const result=await bridge.generateStage5Draft({caseId,revision:3,reviewerDecision:review.intermediateDecision});
+ assert.equal(result.expertApproved,false);
+ assert.equal(out[1].reviewerIntermediateProof,'signed-review');
+ for(const role of ['author','reviewer']){
+  assert.equal(ordinal[role].size,set.length);
+  for(const { [role]:[page] } of set)assert.equal(ordinal[role].get(page.documentId),page.findings);
+  assert.match(out[0].completeCaseEvidence.originalReviews[0][role][0].findings,/78 порции/);
+ }
+});

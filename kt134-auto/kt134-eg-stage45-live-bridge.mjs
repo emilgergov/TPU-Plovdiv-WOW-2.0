@@ -5,6 +5,7 @@
  * the complete preassembled case/source payload, never a public page.
  */
 import {buildKt134CompleteStage4Request} from './kt134-complete-dossier-stage4.mjs';
+import {mergeOriginalReviews} from './kt134-merge-original-reviews.mjs';
 import {limitKt134Stage4Payload} from './kt134-stage4-transport-budget.mjs';
 const invalid=(code)=>{const e=new Error(code);e.code=code;throw e;};
 const value=x=>typeof x==='string'?x.trim():'';
@@ -65,6 +66,15 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
    }
    return data;
  };
+ const mergeReview=async(role,body)=>{
+  const response=await fetchImpl(base+'/kt134/original-page-review',{
+   method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'text/plain',
+    'X-KT134-Review-Role':role,'X-KT134-Text-Part':'1','X-KT134-Merge-Review':'1'},
+   body:JSON.stringify(body)
+  });
+  if(!response.ok)invalid('EG_ORIGINAL_MERGE_FAILED');
+  return response.json();
+ };
  return Object.freeze({
   async reviewOriginalPage({role,page}){
     const response=await fetchImpl(base+'/kt134/original-page-review',{
@@ -85,12 +95,16 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
     if(stage4?.task!=='draft_normative_proposal'||stage4?.caseId!==caseId||
        !value(stage4.subject)||!value(stage4.scope)||!Array.isArray(stage4.parcelIds)||
        !value(stage4.requestId))invalid('EG_STAGE4_PAYLOAD_MISSING');
-    const stage4WithReviews=evidence?.originalReviews
+    let stage4WithReviews=evidence?.originalReviews
       ?{...stage4,completeCaseEvidence:{...stage4.completeCaseEvidence,originalReviews:evidence.originalReviews}}
       :stage4;
     const hasOriginalReviews=Array.isArray(evidence?.originalReviews)&&evidence.originalReviews.length>0;
-    if(hasOriginalReviews&&byteSize(stage4WithReviews)>1_000_000)
-      invalid('EG_STAGE4_EVIDENCE_TOO_LARGE');
+    if(hasOriginalReviews&&byteSize(stage4WithReviews)>1_000_000){
+      const originalReviews=await mergeOriginalReviews(evidence.originalReviews,mergeReview);
+      stage4WithReviews={...stage4WithReviews,completeCaseEvidence:{
+       ...stage4WithReviews.completeCaseEvidence,originalReviews
+      }};
+    }
     const transport=hasOriginalReviews?stage4WithReviews:limitKt134Stage4Payload(stage4WithReviews);
     // Only this truthful, bounded evidence set was seen by EG Author/Reviewer.
     // Use it also for Stage5 provenance; never imply dropped text was examined.
@@ -102,7 +116,7 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
     if(!authorMatch&&!reviewedMatch)invalid('EG_AUTHOR_NO_ROUTE');
     const panelId=Number(authorMatch?.[1]||reviewedMatch?.[1]);
     const documentTitle=value(authorMatch?.[2]||reviewedMatch?.[2])||'Проект на административен документ';
-    active={caseId,revision,stage4:transport,response};
+    active={caseId,revision,stage4:transport,response,originalReviews:evidence?.originalReviews};
     return {caseId,revision,status:'draft',expertApproved:false,panelId,
        reasoning:response.authorDraft,content:response.authorDraft,documentTitle};
   },
@@ -174,7 +188,9 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
     if(!stage5Request.documentTitle)invalid('EG_STAGE5_NO_DOCUMENT_TITLE');
     let result;
     if(stage5Request.caseContext.originalReviews?.length){
-      if(byteSize(stage5Request)>1_000_000)invalid('EG_STAGE5_PAYLOAD_TOO_LARGE');
+      if(byteSize(stage5Request)>1_000_000){
+        stage5Request.caseContext.originalReviews=await mergeOriginalReviews(x.originalReviews,mergeReview);
+      }
       result=await post('/stage5-document',stage5Request);
     }else try{
       result=await post('/stage5-document',fitStage5Request(stage5Request,96000));
