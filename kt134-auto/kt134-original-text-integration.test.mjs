@@ -193,6 +193,11 @@ test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 M
  const structured=Array.from({length:104},(_,i)=>({factId:'F'+i,status:'established',
   value:'Н'.repeat(5100)+' край '+i}));
  assert.ok(wireBytes(structured)>1_000_000);
+ const spatial=Array.from({length:60},(_,i)=>({parcelId:'12345.1.'+i,intersects:i===0,
+  notes:'Г'.repeat(8800)+' край '+i}));
+ assert.ok(wireBytes(spatial)>1_000_000);
+ const gis={sourceId:'PI_MASTER_VERIFIED_BROWSER_INDEX',verifiedParcelIds:['12345.1.0','12345.1.1'],
+  outsideZones:['12345.1.1'],protectedZones:spatial};
  let activeRole;
  const ordinal={author:new Map(),reviewer:new Map()};
  t.mock.method(globalThis,'fetch',async (_url,options)=>{
@@ -214,7 +219,7 @@ test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 M
  const bridge=createKt134EgStage45Bridge({
   workerBase:base,accessToken:env.AI_AUTHOR_ACCESS_TOKEN,
   stage4RequestFactory:()=>({task:'draft_normative_proposal',caseId,subject:'Искане',
-   scope:'Предмет на проверката',parcelIds:[],requestId:'synthetic',evidenceRevision:3,evidence:structured,completeCaseEvidence:{sourceTexts:extracts}}),
+   scope:'Предмет на проверката',parcelIds:[],requestId:'synthetic',evidenceRevision:3,evidence:structured,completeCaseEvidence:{sourceTexts:extracts,gis}}),
   fetchImpl:async(url,options)=>{
    if(url.endsWith(path)){
     activeRole=options.headers['X-KT134-Review-Role'];
@@ -237,6 +242,9 @@ test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 M
  const result=await bridge.generateStage5Draft({caseId,revision:3,reviewerDecision:review.intermediateDecision});
  assert.equal(result.expertApproved,false);
  assert.equal(out[1].reviewerIntermediateProof,'signed-review');
+ assert.deepEqual(out[1].caseContext.gis.verifiedParcelIds,gis.verifiedParcelIds);
+ assert.deepEqual(out[1].caseContext.gis.outsideZones,gis.outsideZones);
+ assert.deepEqual(out[1].caseContext.gis.protectedZones,[{parcelId:'12345.1.0',intersects:true}]);
  const {zipSync,unzipSync}=await import('fflate');
  const {createDraftWordAdapter}=await import('./kt134-auto-word-adapter.mjs');
  const fflate={zipSync,unzipSync};
@@ -250,7 +258,10 @@ test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 M
  const doc=await word.buildDraft(result);
  assert.match(new TextDecoder().decode(unzipSync(doc)['word/document.xml']),/Тестов проект/u);
  for(const role of ['author','reviewer']){
-  assert.equal(ordinal[role].size,set.length+extracts.length+structured.length);
+  assert.equal(ordinal[role].size,set.length+extracts.length+structured.length+spatial.length);
+  for(const [index,entry] of spatial.entries())
+   assert.deepEqual(JSON.parse(ordinal[role].get('KT134_STRUCTURED:protectedZones:'+index)),
+    {kind:'protectedZones',index,evidence:entry});
   for(const [index,entry] of extracts.entries())
    assert.equal(ordinal[role].get('KT134_EXTRACTED_SOURCE:'+index+':'+entry.source),entry.text);
   for(const [index,entry] of structured.entries())

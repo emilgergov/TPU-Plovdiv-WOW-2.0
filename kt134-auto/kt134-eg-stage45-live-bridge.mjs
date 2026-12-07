@@ -88,6 +88,19 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
   }
   return records.length?await mergeOriginalReviews(records,mergeReview):[];
  };
+ // Stage 5's deterministic spatial checks still get every parcel ID and
+ // every positive intersection. Both reviewers see the complete GIS rows
+ // before the final request gets this smaller control projection.
+ const mergeSpatial=async (gis,piMaster)=>{
+  const {protectedZones,protectedAreas,...control}=gis||{};
+  const merged=await mergeStructured({protectedZones,protectedAreas,
+   piMaster:piMaster?[piMaster]:[]});
+  const intersections=rows=>[...new Set((rows||[])
+   .filter(row=>row?.intersects===true&&typeof row.parcelId==='string')
+   .map(row=>row.parcelId))].map(parcelId=>({parcelId,intersects:true}));
+  return {merged,gis:gis?{...control,protectedZones:intersections(protectedZones),
+   protectedAreas:intersections(protectedAreas)}:gis};
+ };
  const mergeReview=async(role,body)=>{
   const response=await fetchImpl(base+'/kt134/original-page-review',{
    method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'text/plain',
@@ -120,13 +133,31 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
     let stage4WithReviews=evidence?.originalReviews
       ?{...stage4,completeCaseEvidence:{...stage4.completeCaseEvidence,originalReviews:evidence.originalReviews}}
       :stage4;
-    const hasOriginalReviews=Array.isArray(evidence?.originalReviews)&&evidence.originalReviews.length>0;
-    if(hasOriginalReviews&&byteSize(stage4WithReviews)>1_000_000){
-      const originalReviews=await mergeOriginalReviews(evidence.originalReviews,mergeReview);
+    const sourceTexts=stage4WithReviews.completeCaseEvidence?.sourceTexts||[];
+    let reviews=stage4WithReviews.completeCaseEvidence?.originalReviews||[];
+    const sourceRequiresWaves=sourceTexts.some(doc=>typeof doc.text==='string'&&doc.text.length>16000);
+    let sourceMerged=false;
+    if(!reviews.length&&stage4.kt134AutomaticInterim===true&&
+       (sourceRequiresWaves||byteSize(stage4WithReviews)>96000)){
+      const merged=await mergeSourceTexts(sourceTexts);
+      if(merged.length){
+        sourceMerged=true;
+        reviews=merged;
+        stage4WithReviews={...stage4WithReviews,completeCaseEvidence:{
+          ...stage4WithReviews.completeCaseEvidence,originalReviews:reviews,
+          sourceTexts:[],sourceTextTruncated:true,
+          sourceTruncationNotice:'Извлечените текстове са прегледани поетапно. Обобщението не замества оригиналите.'
+        }};
+      }
+    }
+    const hasOriginalReviews=reviews.length>0;
+    const stage4Oversize=byteSize(stage4WithReviews)>1_000_000;
+    if(hasOriginalReviews&&!sourceMerged&&(stage4Oversize||sourceRequiresWaves)){
+      const originalReviews=stage4Oversize?await mergeOriginalReviews(reviews,mergeReview):reviews;
       stage4WithReviews={...stage4WithReviews,completeCaseEvidence:{
        ...stage4WithReviews.completeCaseEvidence,originalReviews
       }};
-      if(byteSize(stage4WithReviews)>1_000_000){
+      if(sourceRequiresWaves||byteSize(stage4WithReviews)>1_000_000){
         const detail=stage4WithReviews.completeCaseEvidence;
         const mergedTexts=await mergeSourceTexts(detail.sourceTexts||[]);
         if(mergedTexts.length)stage4WithReviews={...stage4WithReviews,completeCaseEvidence:{
@@ -144,6 +175,15 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
       if(mergedStructure.length)stage4WithReviews={...stage4WithReviews,evidence:[],completeCaseEvidence:{
         ...detail,documentRecords:[],documents:[],originalReviews:[...detail.originalReviews,...mergedStructure],
         structuredEvidenceNotice:'Структурираните доказателства са прегледани поетапно. Сверете обобщението с оригиналите.'
+      }};
+    }
+    if(hasOriginalReviews&&byteSize(stage4WithReviews)>1_000_000){
+      const detail=stage4WithReviews.completeCaseEvidence;
+      const spatial=await mergeSpatial(detail.gis,detail.piMaster);
+      if(spatial.merged.length)stage4WithReviews={...stage4WithReviews,completeCaseEvidence:{
+        ...detail,gis:spatial.gis,piMaster:null,
+        originalReviews:[...detail.originalReviews,...spatial.merged],
+        spatialEvidenceNotice:'Пълните пространствени редове са прегледани поетапно. Използвайте оригиналите за проверка.'
       }};
     }
     const transport=hasOriginalReviews?stage4WithReviews:limitKt134Stage4Payload(stage4WithReviews);
@@ -250,6 +290,14 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
         if(mergedStructure.length)stage5Request.caseContext={
           ...context,confirmedFacts:[],parcels:[],originalReviews:[...context.originalReviews,...mergedStructure],
           structuredEvidenceNotice:'Структурираните доказателства са прегледани поетапно. Сверете обобщението с оригиналите.'
+        };
+      }
+      if(byteSize(stage5Request)>1_000_000){
+        const context=stage5Request.caseContext;
+        const spatial=await mergeSpatial(context.gis);
+        if(spatial.merged.length)stage5Request.caseContext={...context,gis:spatial.gis,
+          originalReviews:[...context.originalReviews,...spatial.merged],
+          spatialEvidenceNotice:'Пълните пространствени редове са прегледани поетапно. Използвайте оригиналите за проверка.'
         };
       }
       result=await post('/stage5-document',stage5Request);

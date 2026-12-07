@@ -17,8 +17,8 @@ export function buildKt134CompleteStage4Request({caseId,revision,bundle,requestI
  const scope=safeText(bundle.scope?.text||bundle.scope,5000);
  if(!subject||!scope)error('KT134_SUBJECT_OR_SCOPE_MISSING');
  const documents=many(bundle.documents).filter(d=>plain(d)&&nonempty(d.sourceId)&&nonempty(d.text))
-   .map(d=>({source:d.sourceId,text:safeText(d.text,12000),
-    totalChars:clean(d.text).length,truncated:clean(d.text).length>12000,
+   .map(d=>({source:d.sourceId,text:d.text,
+    totalChars:d.text.length,truncated:d.truncated===true,
     fileName:safeText(d.fileName,180),type:safeText(d.type,100),date:safeText(d.date,50)}));
  if(!documents.length)error('KT134_DOSSIER_DOCUMENTS_MISSING');
  const parcels=many(bundle.parcels).filter(x=>plain(x)&&parcelKey(x))
@@ -165,7 +165,7 @@ export function buildKt134CompleteStage4Request({caseId,revision,bundle,requestI
     .filter(x=>plain(x)&&x.verified===true&&nonempty(x.sourceId)&&nonempty(x.kind))
     .map(x=>({kind:safeText(x.kind,100),sourceId:safeText(x.sourceId,180),
       verified:true,description:safeText(x.description,550),
-      institution:safeText(x.institution,200),date:safeText(x.date,50)})).slice(0,40),
+      institution:safeText(x.institution,200),date:safeText(x.date,50)})),
    piMaster:plain(bundle.piMaster)?bundle.piMaster:null,
    pdf1Ref:mode==='required'?spatial.pdf1Ref:null,
    pdf2Ref:safeText(bundle.pdf2Ref,250),
