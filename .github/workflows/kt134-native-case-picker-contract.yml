@@ -105,9 +105,6 @@ jobs:
             assert.ok(allocation.length&&allocation.every(row=>row.version_id&&Number.isFinite(row.percentage)));
             assert.equal(allocation.reduce((sum,row)=>sum+row.percentage,0),100);
             if(worker!==facade)stable[worker]=allocation;
-            const origin=await get(root+worker+'/subdomain').catch(()=>null);
-            console.log('::notice::KT134_PREFLIGHT '+JSON.stringify({worker,allocation,
-              workersDev:origin?.enabled??null,previewsEnabled:origin?.previews_enabled??null}));
             liveInventory[worker]=[];
             for(const {version_id:id} of allocation.filter(v=>v.percentage>0)){
               const deployed=worker==='tpu-plovdiv-kt125-local-auth'&&id===active.id?
