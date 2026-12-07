@@ -68,8 +68,7 @@ jobs:
                 unpaired:[...pages.values()].filter(count=>count!==2).length,maxBytes:Math.max(0,...lengths)}));
             }
            }catch(error){console.log('::warning::KT134 audit '+String(error.message).split('\n')[0]);}
-            return;
-          }
+          }else{
           const helper=native.match(/^async function getSourcePartRange\([\s\S]*?^\}/m)?.[0];
           assert.ok(helper,'Range helper missing');
           const original=native.match(/^async function getSourcePart\([\s\S]*?^\}/m)?.[0];
@@ -84,4 +83,5 @@ jobs:
           const chunk=native.match(/(?:var|const) (CHUNK\w*) = 256 \* 1024/)?.[1];
           console.log('Native chunk variable:',chunk);
           assert.equal(chunk,'CHUNK');
+          }
           JS
