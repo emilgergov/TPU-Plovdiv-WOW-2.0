@@ -3,6 +3,7 @@
  * and original upload. Writes no separate registry/number, uses native KT125
  * cookie and native case ACL on every read + write.
  */
+import {decodeKt126StoredSnapshot,encodeKt126StoredSnapshot} from './kt134-kt126-snapshot-decoder.mjs';
 import {partitionReviewText} from './kt134-merge-original-reviews.mjs';
 
 const NATIVE='https://tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev';
@@ -44,7 +45,8 @@ export function createKt134NativeStage1Completion({nativeFetch,egFetch,egAccessT
   if([301,302,303,307,308,401,403].includes(read.status))
    fail('KT125_CASE_ACCESS_DENIED');
   if(!read.ok)fail('KT126_CASE_READ_FAILED');
-  const snapshot=await txt(read,600000);
+  let snapshot;
+  try{snapshot=await read.json();}catch{fail('KT134_STAGE1_BAD_JSON');}
   const record=plain(snapshot.record||snapshot.item||snapshot.registry);
   if(record.case_id!==caseId||!Number.isInteger(Number(record.revision)))
    fail('KT126_CASE_RECEIPT_INVALID');
@@ -60,7 +62,7 @@ export function createKt134NativeStage1Completion({nativeFetch,egFetch,egAccessT
    fail('KT134_STAGE1_ORIGINAL_DIGEST_MISMATCH');
   // Native KT126 may already have an E1 snapshot. Never overwrite a confirmed
   // classic case with a duplicate automatic E1.
-  const prior=plain(snapshot.state);
+  const prior=await decodeKt126StoredSnapshot(plain(snapshot.state));
   if(prior?.globals?.KT134AutomaticStage1?.completed===true)
    return {caseId,internalNumber:record.internal_number,
     status:'stage1_already_completed',leadingDocument:prior.globals.KT134AutomaticStage1.leadingDocument,
@@ -147,7 +149,7 @@ export function createKt134NativeStage1Completion({nativeFetch,egFetch,egAccessT
   const result=await nativeFetch(new Request(target+'/state',{
    method:'POST',redirect:'manual',headers:{Cookie:cookie,Origin:NATIVE,
     Referer:NATIVE+'/',Accept:'application/json','Content-Type':'application/json'},
-   body:JSON.stringify({revision:record.revision,state})
+   body:JSON.stringify({revision:record.revision,state:await encodeKt126StoredSnapshot(state)})
   }));
   if(result.status===409)fail('KT126_STAGE1_REVISION_CONFLICT');
   if([301,302,303,307,308,401,403].includes(result.status))

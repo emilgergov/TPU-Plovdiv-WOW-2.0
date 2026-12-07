@@ -155,7 +155,6 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
     if(!match)invalid('EG_STAGE5_PANEL_NOT_FOUND');
     const stage4=x.stage4;
     const detail=stage4.completeCaseEvidence;
-    const reviewedOriginals=detail?.originalReviews?.length>0;
     const sourceTexts=detail?.sourceTexts||[];
     const establishedFacts=(stage4.evidence||[]).filter(x=>x.status==='established');
     const stage5Request={
@@ -180,9 +179,12 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
        gis:stage4.completeCaseEvidence?.gis||null,
        pdf1Ref:stage4.completeCaseEvidence?.pdf1Ref||null,
        pdf2Ref:stage4.completeCaseEvidence?.pdf2Ref||null,
-       documents:reviewedOriginals?sourceTexts:sourceTexts.slice(0,20)
-        .map(x=>({source:x.source,text:String(x.text||'').slice(0,2800)})),
-       confirmedFacts:reviewedOriginals?establishedFacts:establishedFacts.slice(0,40)
+       documents:sourceTexts,
+       confirmedFacts:establishedFacts,
+       ...(detail?.sourceTextTruncated===true?{
+        sourceTruncationNotice:detail.sourceTruncationNotice||
+         'Етап 4 е използвал извадки. Пълният текст е в оригиналите на преписката.'
+       }:{})
       }
     };
     if(!stage5Request.documentTitle)invalid('EG_STAGE5_NO_DOCUMENT_TITLE');

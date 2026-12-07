@@ -1,9 +1,10 @@
 name: KT134 identify authenticated case picker native contracts
 on:
   push:
-    branches: [kt134-auto-mode-isolated]
+    branches: [kt134-auto-mode-isolated, kt134-large-dossier]
     paths: ['.github/workflows/kt134-native-case-picker-contract.yml']
-permissions: {contents: write}
+permissions:
+  contents: read
 jobs:
   inspect:
     runs-on: ubuntu-latest
@@ -12,8 +13,6 @@ jobs:
       CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CF_ACCOUNT: "90df5489417e4b53179a852c446aeed1"
     steps:
-      - uses: actions/checkout@v4
-        with: {ref: kt134-auto-mode-isolated}
       - name: Locate native KT125 authenticated cases endpoint source
         run: |
           node --input-type=module <<'NODE'
@@ -31,21 +30,12 @@ jobs:
                 methods:[...new Set([...segment.matchAll(/\b(GET|POST|DELETE|PUT|PATCH)\b/g)].map(m=>m[1]))],
                 identifiers:[...new Set([...segment.matchAll(/\b(?:sessions?|user_id|case_id|caseId|account_id|authorization|readCase|parseCookie|sessionUser|origin|owner_id|organization_id|rows|listCases)\b/gi)].map(m=>m[0]))]};})};
           });
-          fs.writeFileSync('kt134-auto/KT134_NATIVE_CASE_PICKER_CONTRACT.json',JSON.stringify({metadataOnly:true,rows},null,2)+'\n');
+          fs.writeFileSync(process.env.RUNNER_TEMP+'/KT134_NATIVE_CASE_PICKER_CONTRACT.json',JSON.stringify({metadataOnly:true,rows},null,2)+'\n');
           console.log('metadata check completed');
           NODE
-      - name: Save metadata
-        env: {GH_TOKEN: ${{ github.token }}}
-        run: |
-          p='kt134-auto/KT134_NATIVE_CASE_PICKER_CONTRACT.json'
-          data="$(base64 -w0 "$p")"
-          for i in 1 2 3 4; do
-            sha="$(gh api "repos/$GITHUB_REPOSITORY/contents/$p?ref=kt134-auto-mode-isolated" --jq .sha 2>/dev/null || true)"
-            if [ -n "$sha" ]; then
-              gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$p" -f content="$data" -f sha="$sha" -f branch=kt134-auto-mode-isolated -f message='KT134: record native case picker API metadata' >/dev/null && exit 0
-            else
-              gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$p" -f content="$data" -f branch=kt134-auto-mode-isolated -f message='KT134: record native case picker API metadata' >/dev/null && exit 0
-            fi
-            sleep 2
-          done
-          exit 1
+      - name: Archive metadata without changing a branch
+        uses: actions/upload-artifact@v4
+        with:
+          name: KT134-native-case-picker-contract
+          path: ${{ runner.temp }}/KT134_NATIVE_CASE_PICKER_CONTRACT.json
+          if-no-files-found: error

@@ -89,3 +89,13 @@ test('original review Stage5 handoff preserves source text and established facts
  assert.deepEqual(context.originalReviews,originalReviews);
  assert.equal(f.calls[1].body.reviewerIntermediateProof,'synthetic-proof');
 });
+
+test('legacy Stage5 handoff does not pre-truncate the count of documents or facts',async()=>{
+ const documents=Array.from({length:27},(_,i)=>({source:'Документ '+i,text:'Пълен кратък текст '+i}));
+ const evidence=Array.from({length:44},(_,i)=>({factId:'FACT_'+i,status:'established',value:'Факт '+i}));
+ const f=fixture({documents,evidence});
+ const result=await run(f);
+ assert.equal(result.stage5.panelId,19);
+ assert.deepEqual(f.calls[1].body.caseContext.documents,documents);
+ assert.deepEqual(f.calls[1].body.caseContext.confirmedFacts,evidence);
+});

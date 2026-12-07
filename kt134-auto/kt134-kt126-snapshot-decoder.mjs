@@ -6,6 +6,22 @@
 const MAX_BYTES=10_000_000;
 const fail=code=>{const e=new Error(code);e.code=code;throw e;};
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+// Use the envelope already understood by the classic KT126 registry client.
+export async function encodeKt126StoredSnapshot(state){
+ const text=JSON.stringify(state);
+ const bytes=new TextEncoder().encode(text).length;
+ if(bytes<400000||typeof CompressionStream!=='function')return state;
+ // The current classic client rejects larger decoded snapshots. Keep the
+ // previous case revision readable until native chunk storage is available.
+ if(bytes>MAX_BYTES)fail('KT126_WORKFLOW_DECOMPRESSED_TOO_LARGE');
+ const compressed=new Uint8Array(await new Response(new Blob([text]).stream()
+  .pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+ let binary='';
+ for(let i=0;i<compressed.length;i+=8192)
+  binary+=String.fromCharCode(...compressed.subarray(i,i+8192));
+ return {format:'KT126-GZIP-1',payload:btoa(binary)};
+}
+
 export async function decodeKt126StoredSnapshot(saved,{limit=MAX_BYTES}={}){
  if(!object(saved))fail('KT126_WORKFLOW_SNAPSHOT_MISSING');
  if(saved.format!=='KT126-GZIP-1')return saved;

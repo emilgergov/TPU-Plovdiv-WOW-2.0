@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {decodeKt126StoredSnapshot,encodeKt126StoredSnapshot} from './kt134-kt126-snapshot-decoder.mjs';
 import {createKt134NativeStage1Completion} from './kt134-native-stage1-completion.mjs';
 const CASE='7d895a17-e947-4c61-9f31-7e887cef0117';
 const HASH='a'.repeat(64);
@@ -88,6 +89,11 @@ test('large E1 inputs reach both roles in bounded waves and stay complete in KT1
  }));
  const largeIntake={...intake,document_texts,files:document_texts.map(d=>({name:d.source}))};
  assert.ok(Buffer.byteLength(JSON.stringify(largeIntake))>180000);
+ const prior=await encodeKt126StoredSnapshot({
+  state:{intake:{priorEvidence:'доказателство'.repeat(16000)}},
+  globals:{registeredCaseValue:'запазен регистър'}
+ });
+ assert.equal(prior.format,'KT126-GZIP-1');
  const delivered={author:new Map(),reviewer:new Map()};
  const waveCounts=[];
  const handler=createKt134Stage1LeadingHandler({fetchImpl:async(_url,options)=>{
@@ -114,7 +120,7 @@ test('large E1 inputs reach both roles in bounded waves and stay complete in KT1
    saved=await request.json();
    return json({record:{case_id:CASE,revision:2,internal_number:'EG-2026-000016'}});
   }
-  return json({record:{case_id:CASE,revision:1,internal_number:'EG-2026-000016'},state:{}});
+  return json({record:{case_id:CASE,revision:1,internal_number:'EG-2026-000016'},state:prior});
  };
  const complete=createKt134NativeStage1Completion({
   nativeFetch,egAccessToken:'synthetic',
@@ -130,8 +136,12 @@ test('large E1 inputs reach both roles in bounded waves and stay complete in KT1
  assert.equal(saved.revision,1);
  assert.ok(waveCounts.length>1);
  for(const role of Object.values(delivered))assert.deepEqual([...role],document_texts.map(d=>[d.source,d.text]));
- assert.deepEqual(saved.state.state.intake.document_texts,document_texts);
- assert.deepEqual(saved.state.state.intake.files,largeIntake.files);
+ assert.equal(saved.state.format,'KT126-GZIP-1');
+ assert.ok(Buffer.byteLength(JSON.stringify(saved))<900000);
+ const restored=await decodeKt126StoredSnapshot(saved.state);
+ assert.deepEqual(restored.state.intake.document_texts,document_texts);
+ assert.deepEqual(restored.state.intake.files,largeIntake.files);
+ assert.equal(restored.globals.registeredCaseValue,'запазен регистър');
 });
 
 test('EG rejects a forged E1 continuation before asking either role',async()=>{
