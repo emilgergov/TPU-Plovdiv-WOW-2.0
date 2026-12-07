@@ -42,7 +42,9 @@ jobs:
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import {execFileSync} from 'node:child_process';
-          import {patchKt125ClassicStateClient,patchKt125StateStorage,patchKt125StateTransfer} from './kt134-auto/kt125-state-chunks.mjs';
+          import {createHash} from 'node:crypto';
+          import {writeFileSync} from 'node:fs';
+          import {patchKt125ClassicStateClient,patchKt125StateRecovery,patchKt125StateStorage,patchKt125StateTransfer} from './kt134-auto/kt125-state-chunks.mjs';
           const scripts='https://api.cloudflare.com/client/v4/accounts/'+process.env.CF_ACCOUNT+'/workers/scripts/tpu-plovdiv-kt125-local-auth';
           async function get(url){
             const response=await fetch(url,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
@@ -71,11 +73,37 @@ jobs:
             console.log('::error::Patched active KT125 module failed syntax validation');
             process.exit(1);
           }
-          console.log('The active KT125 module accepts the storage patch and parses. No upload or deployment.');
+          const recovery=patchKt125StateRecovery(source);
+          execFileSync(process.execPath,['--input-type=module','--check'],{
+            input:recovery,stdio:['pipe','ignore','ignore']
+          });
+          const releaseOrder=['tpu-plovdiv-ai-author-v27','tpu-plovdiv-kt134-eg-test',
+            'tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt134-test'];
+          const root=scripts.slice(0,scripts.lastIndexOf('/')+1);
+          const stable={};
+          for(const worker of releaseOrder){
+            const result=await get(root+worker+'/deployments');
+            const allocation=result.deployments[0].versions.map(({version_id,percentage})=>({version_id,percentage}));
+            assert.ok(allocation.length&&allocation.every(row=>row.version_id&&Number.isFinite(row.percentage)));
+            assert.equal(allocation.reduce((sum,row)=>sum+row.percentage,0),100);
+            stable[worker]=allocation;
+          }
+          assert.deepEqual(stable['tpu-plovdiv-kt125-local-auth'].filter(v=>v.percentage>0),versions);
+          const sha256=text=>createHash('sha256').update(text).digest('hex');
+          writeFileSync(process.env.RUNNER_TEMP+'/KT134_RELEASE_BASELINE.json',JSON.stringify({
+            commit:process.env.GITHUB_SHA,metadataOnly:true,releaseOrder,
+            rollbackOrder:[...releaseOrder].reverse(),stable,
+            kt125:{baseVersion:versions[0].version_id,
+              storageCandidateSha256:sha256(candidate),recoveryCandidateSha256:sha256(recovery),
+              recoveryRequiredAfterMultipartWrites:true}
+          },null,2)+'\n');
+          console.log('Verified KT125 candidate and recovery syntax; captured stable Worker traffic allocations. No upload or deployment.');
           NODE
       - name: Archive metadata without changing a branch
         uses: actions/upload-artifact@v4
         with:
           name: KT134-native-case-picker-contract
-          path: ${{ runner.temp }}/KT134_NATIVE_CASE_PICKER_CONTRACT.json
+          path: |
+            ${{ runner.temp }}/KT134_NATIVE_CASE_PICKER_CONTRACT.json
+            ${{ runner.temp }}/KT134_RELEASE_BASELINE.json
           if-no-files-found: error

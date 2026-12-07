@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {encodeKt126StateRequest} from './kt126-state-transfer.mjs';
-import {patchKt125ClassicStateClient,patchKt125StateStorage,patchKt125StateTransfer} from './kt125-state-chunks.mjs';
+import {patchKt125ClassicStateClient,patchKt125StateRecovery,patchKt125StateStorage,patchKt125StateTransfer} from './kt125-state-chunks.mjs';
 
 const fixture=`
 export async function write(db,caseId,input,event,kind='state',who={userId:'owner'},now=1){
@@ -118,6 +118,10 @@ test('native SQL stores and restores several parts without changing ACL or revis
  assert.deepEqual(await patched.http(request(corrupted),db),{status:400});
  assert.equal(await patched.http(request(transfer.body),db),true);
  assert.deepEqual((await patched.read(db,'one')).state,aboveLimit);
+ const recovery=await import('data:text/javascript;base64,'+Buffer.from(patchKt125StateRecovery(fixture)).toString('base64'));
+ assert.deepEqual((await recovery.read(db,'one')).state,aboveLimit);
+ assert.equal(await recovery.read(db,'one','other'),null);
+ assert.deepEqual(await recovery.write(db,'one',{revision:3,state:aboveLimit},'recovery'),{status:413});
  assert.equal((await patched.read(db,'one')).record.revision,3);
  assert.equal(patched.retainLargeClassicState({CompressionStream:true},'А'.repeat(5000001)),'plain');
  assert.equal(patched.retainLargeClassicState({CompressionStream:true},'А'.repeat(200001)),'gzip');

@@ -72,12 +72,25 @@ function kt126StateChunkStorage(){
  return {prepare,restore,receive,wasTransferred:input=>transferred.has(input)};
 }
 
-export function patchKt125StateStorage(source){
- function patchUnique(code,pattern,replacement){
+function patchUnique(code,pattern,replacement){
   assert.equal([...code.matchAll(new RegExp(pattern.source,'g'))].length,1,
    'KT125 state storage anchor mismatch: '+pattern.source);
   return code.replace(pattern,replacement);
  }
+
+function stateRuntime(){
+ return decodeFramedJson.toString()+'\nconst kt126StateChunks = ('+kt126StateChunkStorage.toString()+')();\n';
+}
+function patchStateReader(source){
+ const readPattern=/(const\s+(\w+)\s*=\s*await\s+(\w+)\.prepare\(["']SELECT revision,content_json FROM kt126_versions WHERE case_id=\? AND kind='state' ORDER BY revision DESC LIMIT 1["']\)\.bind\((\w+)\)\.first\(\);)/g;
+ const readers=[...source.matchAll(readPattern)];
+ assert.equal(readers.length,1,'KT125 current state reader anchor mismatch');
+ const [, ,row,readerDb,readerCase]=readers[0];
+ const restorePattern=new RegExp(`\\bstate:\\s*${row}\\s*\\?\\s*JSON\\.parse\\(${row}\\.content_json\\)\\s*:\\s*null`,'g');
+ return patchUnique(source,restorePattern,`state: ${row} ? await kt126StateChunks.restore(${readerDb}, ${readerCase}, ${row}) : null`);
+}
+
+export function patchKt125StateStorage(source){
  assert.ok(!source.includes('KT126-SERVER-STATE-PARTS-1'),'KT125 state patch already present');
  // The bundle can rename variables. Anchor to the exact journal insert
  // and append parts to the same guarded D1 batch, after changes() consumers.
@@ -94,15 +107,14 @@ export function patchKt125StateStorage(source){
   prefix+'kt126StateParts.content'+suffix);
  const batchPattern=new RegExp(`(await\\s+${db}\\.batch\\(\\[)(?![^\\]]*\\.\\.\\.)([^\\[\\]]*\\b${version}\\b[^\\[\\]]*)(\\]\\);)`,'g');
  patched=patchUnique(patched,batchPattern,'$1$2, ...kt126StateParts.statements$3');
- const readPattern=/(const\s+(\w+)\s*=\s*await\s+(\w+)\.prepare\(["']SELECT revision,content_json FROM kt126_versions WHERE case_id=\? AND kind='state' ORDER BY revision DESC LIMIT 1["']\)\.bind\((\w+)\)\.first\(\);)/g;
- const readers=[...patched.matchAll(readPattern)];
- assert.equal(readers.length,1,'KT125 current state reader anchor mismatch');
- const [, ,row,readerDb,readerCase]=readers[0];
- const restorePattern=new RegExp(`\\bstate:\\s*${row}\\s*\\?\\s*JSON\\.parse\\(${row}\\.content_json\\)\\s*:\\s*null`,'g');
- patched=patchUnique(patched,restorePattern,`state: ${row} ? await kt126StateChunks.restore(${readerDb}, ${readerCase}, ${row}) : null`);
- // The scoped HTTP entry is patched separately so the storage transform
- // can also be exercised against the registry module in isolation.
- return decodeFramedJson.toString()+'\nconst kt126StateChunks = ('+kt126StateChunkStorage.toString()+')();\n'+patched;
+ return stateRuntime()+patchStateReader(patched);
+}
+
+// Use the previous stable module for all other behavior, while retaining
+// the ability to read journals written by the new multipart version.
+export function patchKt125StateRecovery(source){
+ assert.ok(!source.includes('KT126-SERVER-STATE-PARTS-1'),'KT125 state patch already present');
+ return stateRuntime()+patchStateReader(source);
 }
 
 export function patchKt125StateTransfer(source){
