@@ -6,6 +6,9 @@ on:
       - kt134-large-dossier
     paths:
       - 'kt134-auto/**'
+      - 'vt03/kt80/KT83_WORKFLOW_CASE_V591.js'
+      - 'vt03/kt80/KT82_STAGE3_CONSOLIDATED_V600.js'
+      - 'KT134/integration/KT134_E3_AUTOMATIC_PDF1_CHAIN.test.cjs'
       - 'vt03/kt80/integration/kt134-*-*.mjs'
       - 'vt03/kt80/integration/*kt96-eg-ai-stage4-author.mjs'
       - 'cloudflare/ai-author-v27/src/**'
@@ -33,6 +36,7 @@ jobs:
       - name: Check KT133 and KT134 protected route contracts
         run: |
           node tests/kt134-kt133-integration-gate.cjs
+          node KT134/integration/KT134_E3_AUTOMATIC_PDF1_CHAIN.test.cjs
           node KT134/integration/KT134_E1_E5_ROUTE_COORDINATOR.test.cjs
           node KT134/integration/KT134_NO_GIS_ROUTE.test.cjs
           node KT134/integration/KT134_SPATIAL_GATE_CONSISTENCY.test.cjs

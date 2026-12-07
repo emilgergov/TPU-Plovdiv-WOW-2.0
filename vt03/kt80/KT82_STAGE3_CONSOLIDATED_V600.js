@@ -6,7 +6,7 @@ const stage=document.querySelector('.kt80-stage-panel[data-panel="3"]'),origin=$
 if(!stage||!origin)return;
 const gis=document.querySelector('.kt80-free-gis');
 if(!gis)return;
-let lastKey='',openGeneration=0,lastNotified='',report=null,mode='initial';
+let lastKey='',openGeneration=0,lastNotified='',report=null,mode='initial',updatingCaseInput=false;
 const el=(tag,cls,content)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(content!==undefined)n.textContent=content;return n};
 const banner=el('section','kt80-v580-legal');
 banner.setAttribute('role','region');banner.setAttribute('aria-label','Предварителна нормативна ориентация');
@@ -96,8 +96,13 @@ function validIds(){
  const p=root.V26ParcelEditor?.normalize(raw);
  return p&&p.ids.length>0&&p.ids.length<=100&&!p.invalid.length&&!p.uncertain.length?p.ids:[];
 }
+function updateCaseInput(action){
+ updatingCaseInput=true;
+ try{action();}finally{updatingCaseInput=false;}
+}
 function entered(){
  if(mode==='free')return;
+ updateCaseInput(()=>root.KT80HandoffConfirmedParcels?.());
  const l=legal();banner.hidden=!!root.KT80WorkflowState?.normativeGate?.expertConfirmed;headline.textContent=l.title;basis.textContent=l.message;
  task.textContent='Пространствена задача: '+(validIds().length?'автоматичен имотен ГИС анализ и проверка по ЗЗ/ЗТ.':'контекстно установяване на местоположението и подготовка на уточняване при съществена липса.');
  const k=l.subject+'|'+l.scope;
@@ -118,7 +123,11 @@ function entered(){
  if(lastKey===key&&root.KT80FreeGISResults?.ids?.join('; ')===normalized){status.textContent='Намерени имоти: '+ids.length+'. Прегледайте проверките на общия ГИС резултат.';proofUpdate(ids,'ГИС по идентификатори');return}
  lastKey=key;const generation=++openGeneration;
   const caseId=root.KT80WorkflowState?.caseCycleId||null,caseGeneration=root.KT80WorkflowState?.generation??null;
- const caseInput=$('kt80ParcelInput');if(caseInput.value!==normalized){caseInput.value=normalized;caseInput.dispatchEvent(new Event('input',{bubbles:true}))}
+ const caseInput=$('kt80ParcelInput');
+ if(caseInput.value!==normalized)updateCaseInput(()=>{
+  caseInput.value=normalized;
+  caseInput.dispatchEvent(new Event('input',{bubbles:true}));
+ });
  const free=$('kt80GISFreeInput');if(free)free.value=normalized;
  $('kt80ParcelNormalize')?.click();
  status.textContent='Автоматично стартираме проверката за '+ids.length+' имота чрез общия ГИС двигател на №15.';if($('kt80PDF1'))$('kt80PDF1').disabled=true;
@@ -166,7 +175,7 @@ request.addEventListener('click',()=>{
  if(c&&typeof root.KT80DashboardOpenCandidate==='function'){root.KT80DashboardOpenCandidate(c)}
  else result.textContent='Предложено действие: резултат №2 — мотивирано искане за допълнителна информация. Изберете резултат №2 от началния екран.';
 });
-function changed(){if(mode!=='case'&&mode!=='context')return;lastKey='';++openGeneration;root.KT80Stage3Result=null;status.textContent='Идентификаторите са променени. Пространствените резултати се проверяват наново.';const ids=validIds();if(ids.length&&!stage.hidden){setTimeout(()=>{if(!stage.hidden)entered()},250)}else if(!ids.length)renderFallback()}
+function changed(){if(updatingCaseInput)return;if(mode!=='case'&&mode!=='context')return;lastKey='';++openGeneration;root.KT80Stage3Result=null;status.textContent='Идентификаторите са променени. Пространствените резултати се проверяват наново.';const ids=validIds();if(ids.length&&!stage.hidden){setTimeout(()=>{if(!stage.hidden)entered()},250)}else if(!ids.length)renderFallback()}
 $('kt80ParcelInput')?.addEventListener('input',changed);
 document.addEventListener('kt80:stage-open',e=>{if(e.detail?.step===3){mode='case';entered()}else if(mode==='case'||mode==='context')restoreFreeGIS()});
 document.addEventListener('kt80:case-change',()=>{lastKey='';lastNotified='';openGeneration++;mode='initial';root.KT80Stage3Result=null;restoreFreeGIS()});

@@ -124,6 +124,40 @@ async function process(){
   say('Не успяхме да прочетем преписката. Можете да продължите с ръчно въвеждане.');
  }finally{root.KT80Busy?.finish(workId);if(isCurrent()){$('kt80ProcessFile').disabled=false;state.abort=null}}
 }
+function handoffConfirmedParcels(){
+ const confirmed=state.subjectConfirmed,input=$('kt80ParcelInput');
+ const normalize=root.V26ParcelEditor?.normalize;
+ if(!input||!normalize||confirmed?.expertConfirmed!==true||confirmed.scopeConfirmed!==true||
+    Array.isArray(confirmed.parcelIds))return;
+ const accepted=value=>{
+  const parsed=normalize(value);
+  return !parsed.invalid.length&&!parsed.uncertain.length?parsed.ids:[];
+ };
+ const leading=(state.intake?.classification?.leading_candidates||[]).flatMap(accepted);
+ const leadingSet=new Set(leading);
+ const excluded=new Set((state.intake?.evidence||[]).filter(entry=>
+  entry.role==='neighbour'||entry.role==='former').flatMap(entry=>accepted(entry.id)));
+ const parcelPattern=/(?<![\d.])\d{5}(?:[ \t]*\.[ \t]*\d+){2,4}(?!\d|\s*\.\s*\d)/gu;
+ const candidates=[confirmed.text,confirmed.scope].flatMap(value=>
+  (String(value??'').normalize('NFKC').match(parcelPattern)||[]).flatMap(accepted))
+  .filter(id=>leadingSet.has(id)||!excluded.has(id));
+ const current=accepted(input.value);
+ const fromIntake=current.length>0&&current.length===leadingSet.size&&current.every(id=>leadingSet.has(id));
+ // A manually edited or ambiguous field is left for the existing expert review.
+ if(!input.value.trim()||fromIntake){
+  const ids=[...new Set([...leading,...candidates])];
+  if(ids.length){
+   const value=ids.join('; ');
+   if(input.value!==value){
+    input.value=value;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+   }
+  }
+ }
+ confirmed.parcelIds=[...accepted(input.value)];
+}
+root.KT80HandoffConfirmedParcels=handoffConfirmedParcels;
+
 function confirmSubject(){
  const scopeCheck=root.KT80KT53?.validate?.();if(scopeCheck&&!scopeCheck.ok)return say(scopeCheck.reason);
  if(root.KT80CH2Evidence?.hasBlockingIssues?.())return say('Има оспорени доказателствени откъси. Прегледайте оригиналите и извършете коригиран анализ, преди потвърждаване на предмета.');
@@ -133,6 +167,7 @@ function confirmSubject(){
  invalidate(3);
  const accepted=root.KT80SubjectMaster?.confirmedSubject?.();
  state.subjectConfirmed={text:value,scope:scopeCheck?.scope||'',scopeConfirmed:!!scopeCheck?.expertConfirmed,source:accepted?.source||state.fileName,expertConfirmed:true,mode:accepted?.mode||'EXPERT_ENTERED'};
+ handoffConfirmedParcels();
  // КТ82: нормативният вход се задейства СЛЕД потвърждение на №2, без автоматичен преход към №3.
  if(root.KT82NormativeGate?.open?.()!==true)return say('Нормативната ориентация не е налична. Предметът е потвърден; проверете зареждането на модула, без автоматично преминаване към ГИС.');
 }

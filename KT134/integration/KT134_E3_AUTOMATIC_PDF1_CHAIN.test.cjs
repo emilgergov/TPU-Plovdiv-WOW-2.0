@@ -39,7 +39,7 @@ async function scenario(name,opts={}){
  vm.runInNewContext(automatic,context,{filename:'kt83-p2-automatic-pdf1.js'});
  const initial=root.KT83P2Automatic.check();
  doc.dispatchEvent(new customEvent('kt80:stage-open',{detail:{step:3}}));
- await Promise.resolve();await Promise.resolve();await Promise.resolve();
+ await new Promise(setImmediate);
  const allowed=opts.allowed??true,expectedDownload=allowed&&!opts.changeCase?1:0;
  assert.equal(initial.ok,allowed,name+': gate');
  assert.equal(downloads.length,expectedDownload,name+': download count');
