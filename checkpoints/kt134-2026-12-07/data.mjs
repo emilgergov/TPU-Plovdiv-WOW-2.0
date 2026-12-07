@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {createWriteStream} from 'node:fs';
+import {createReadStream,createWriteStream} from 'node:fs';
+import {get} from 'node:https';
 import {readFile,mkdir,writeFile,readdir,stat} from 'node:fs/promises';
 import {pipeline} from 'node:stream/promises';
 
@@ -12,6 +13,19 @@ const headers = {Authorization:'Bearer '+process.env.CF_TOKEN};
 const r2 = bucket => '/r2/buckets/'+encodeURIComponent(bucket)+'/objects';
 const object = (bucket,key) => r2(bucket)+'/'+encodeURIComponent(key);
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+async function streamHash(stream) {
+  const sha=createHash('sha256');
+  for await (const chunk of stream) sha.update(chunk);
+  return sha.digest('hex');
+}
+async function rawObject(bucket,entry) {
+  const response=await new Promise((resolve,reject)=>{
+    get(base+object(bucket,entry.key),{headers:{...headers,'If-Match':'"'+entry.etag.replaceAll('"','')+'"'},
+      signal:AbortSignal.timeout(240000)},resolve).on('error',reject);
+  });
+  assert.equal(response.statusCode,200,'R2 object read failed');
+  return response;
+}
 async function req(path,options={}) {
   const result = await fetch(base+path,{...options,headers:{...headers,...options.headers},signal:AbortSignal.timeout(240000)});
   assert.ok(result.ok, 'Cloudflare '+options.method+' '+(path.startsWith('/r2/')?'R2':'D1')+' HTTP '+result.status);
@@ -66,11 +80,19 @@ if (process.argv[2]==='capture') {
     const folder=dir+'/r2-'+bucket;
     await mkdir(folder,{mode:0o700});
     for(const [index,entry] of entries.entries()) {
-      const result=await req(object(bucket,entry.key),{headers:{'If-Match':'"'+entry.etag+'"'}});
-      assert.equal(result.headers.get('etag')?.replaceAll('"',''),entry.etag,'R2 object changed during capture');
+      assert.ok(typeof entry.etag==='string','R2 listing lacks an object ETag');
+      const result=await rawObject(bucket,entry);
       const file=folder+'/'+index;
-      await pipeline(result.body,createWriteStream(file,{mode:0o600}));
+      await pipeline(result,createWriteStream(file,{mode:0o600}));
       assert.equal((await stat(file)).size,entry.size,'R2 object size mismatch');
+      entry.sha256=await streamHash(createReadStream(file));
+      const normalize=value=>value?.replace(/^W\//,'').replaceAll('"','').toLowerCase();
+      if(normalize(result.headers.etag)!==normalize(entry.etag)) {
+        // Some REST downloads omit the object ETag. Confirm the returned bytes
+        // via a second conditional read and verify the inventory again below.
+        assert.equal(await streamHash(await rawObject(bucket,entry)),entry.sha256,
+          'R2 repeated object read returned different bytes');
+      }
     }
     assert.deepEqual((await list(bucket)).map(({key,etag,size})=>[key,etag,size]),
       entries.map(({key,etag,size})=>[key,etag,size]),'R2 inventory changed during capture');
