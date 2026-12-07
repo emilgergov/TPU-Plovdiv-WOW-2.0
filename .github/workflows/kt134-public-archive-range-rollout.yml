@@ -423,7 +423,7 @@ jobs:
       contents: read
       actions: read
     env:
-      APPROVED_SHA: 59d9b617e943d96981103fd4d88f3b708cd86ac0
+      APPROVED_SHA: cda0076c620ee1b73765a149bf5b520207b4a3f8
       CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
       - uses: actions/checkout@v4
@@ -431,15 +431,15 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 59d9b617e943d96981103fd4d88f3b708cd86ac0
+          ref: cda0076c620ee1b73765a149bf5b520207b4a3f8
           path: approved
           persist-credentials: false
       - name: Require successful regression checks for the exact artifact
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47846075326" --jq .conclusion)" = success
-          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47846075326" --jq .head_sha)" = "$APPROVED_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47846422827" --jq .conclusion)" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47846422827" --jq .head_sha)" = "$APPROVED_SHA"
       - uses: actions/download-artifact@v4
         with:
           name: KT134-CLASSIC-ORIENTATION-ROLLBACK
@@ -449,7 +449,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: KT134-WORKER-CANDIDATE
-          run-id: 47846075326
+          run-id: 47846422827
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/candidate
       - name: Verify and stage the tested classic author and facade
