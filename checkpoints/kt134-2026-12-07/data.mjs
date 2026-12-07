@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {createWriteStream} from 'node:fs';
+import {readFile,mkdir,writeFile,readdir,stat} from 'node:fs/promises';
+import {pipeline} from 'node:stream/promises';
+
+const base = 'https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1';
+const dir = process.env.SNAPSHOT;
+const destination = 'kt134-isolated-r2-2026';
+const prefix = '__technical_checkpoints__/WOW-KT134-STABLE-2026-12-07/'+process.env.GITHUB_RUN_ID+'-'+process.env.GITHUB_RUN_ATTEMPT+'/';
+const headers = {Authorization:'Bearer '+process.env.CF_TOKEN};
+const r2 = bucket => '/r2/buckets/'+encodeURIComponent(bucket)+'/objects';
+const object = (bucket,key) => r2(bucket)+'/'+encodeURIComponent(key);
+const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+async function req(path,options={}) {
+  const result = await fetch(base+path,{...options,headers:{...headers,...options.headers},signal:AbortSignal.timeout(240000)});
+  assert.ok(result.ok, 'Cloudflare '+options.method+' '+(path.startsWith('/r2/')?'R2':'D1')+' HTTP '+result.status);
+  return result;
+}
+async function json(path,options) {
+  const data = await (await req(path,options)).json();
+  assert.ok(data.success,'Cloudflare rejected operation '+data.errors?.map(x=>x.code));
+  return data;
+}
+async function list(bucket) {
+  const objects=[];
+  let cursor;
+  do {
+    const data=await json(r2(bucket)+'?limit=1000'+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+    assert.ok(Array.isArray(data.result),'Invalid R2 listing');
+    objects.push(...data.result.filter(x=>!x.key.startsWith('__technical_checkpoints__/')));
+    const next=data.result_info?.cursor;
+    assert.ok(!next || next!==cursor,'R2 cursor repeated');
+    assert.ok(!data.result_info?.truncated || next,'Missing R2 pagination cursor');
+    cursor=next;
+  } while (cursor);
+  return objects.sort((a,b)=>a.key.localeCompare(b.key));
+}
+if (process.argv[2]==='capture') {
+  const manifest=JSON.parse(await readFile(dir+'/manifest.json','utf8'));
+  const bindings=manifest.workers.flatMap(w=>w.bindings);
+  assert.ok(!bindings.some(b=>['kv_namespace','durable_object_namespace'].includes(b.type)),
+    'Additional storage bindings require a separate snapshot');
+  const dbs=[...new Set(bindings.filter(b=>b.type==='d1').map(b=>b.id))];
+  const buckets=[...new Set(bindings.filter(b=>b.type==='r2_bucket').map(b=>b.bucket_name))];
+  assert.ok(dbs.length && dbs.every(id=>id) && buckets.includes(destination));
+  const evidence={databases:[],buckets:[]};
+  for (const id of dbs) {
+    let result;
+    do {
+      ({result}=await json('/d1/database/'+id+'/export',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({output_format:'polling',dump_options:{tables:[]},current_bookmark:result?.at_bookmark})
+      }));
+      assert.ok(result.success && result.status!=='error','D1 export '+id+' failed');
+    } while (result.status!=='complete');
+    const download=await fetch(result.result.signed_url,{signal:AbortSignal.timeout(240000)});
+    assert.ok(download.ok,'D1 signed download HTTP '+download.status);
+    const sql=dir+'/d1-'+id+'.sql';
+    await pipeline(download.body,createWriteStream(sql,{mode:0o600}));
+    const bytes=(await stat(sql)).size;
+    assert.ok(bytes>0,'D1 export was empty');
+    evidence.databases.push({id,bookmark:result.at_bookmark,bytes});
+    console.log('D1 export captured',id,bytes);
+  }
+  for(const bucket of buckets) {
+    const entries=await list(bucket);
+    const folder=dir+'/r2-'+bucket;
+    await mkdir(folder,{mode:0o700});
+    for(const [index,entry] of entries.entries()) {
+      const result=await req(object(bucket,entry.key),{headers:{'If-Match':'"'+entry.etag+'"'}});
+      assert.equal(result.headers.get('etag')?.replaceAll('"',''),entry.etag,'R2 object changed during capture');
+      const file=folder+'/'+index;
+      await pipeline(result.body,createWriteStream(file,{mode:0o600}));
+      assert.equal((await stat(file)).size,entry.size,'R2 object size mismatch');
+    }
+    assert.deepEqual((await list(bucket)).map(({key,etag,size})=>[key,etag,size]),
+      entries.map(({key,etag,size})=>[key,etag,size]),'R2 inventory changed during capture');
+    await writeFile(folder+'/index.json',JSON.stringify(entries));
+    evidence.buckets.push({bucket,objects:entries.length,bytes:entries.reduce((sum,e)=>sum+e.size,0)});
+    console.log('R2 captured',bucket,entries.length);
+  }
+  await writeFile(dir+'/storage-manifest.json',JSON.stringify(evidence,null,2));
+} else if(process.argv[2]==='store') {
+  const folder=process.argv[3];
+  const archive=process.argv[4];
+  assert.match(archive,/^(workers|storage)$/);
+  const parts=[];
+  for(const name of (await readdir(folder)).sort()) {
+    const bytes=await readFile(folder+'/'+name);
+    const key=prefix+archive+'/'+name;
+    await json(object(destination,key),{method:'PUT',headers:{'Content-Type':'application/octet-stream'},body:bytes});
+    const copy=Buffer.from(await (await req(object(destination,key))).arrayBuffer());
+    assert.equal(hash(copy),hash(bytes),'Encrypted backup readback mismatch');
+    parts.push({key,bytes:bytes.length,sha256:hash(bytes)});
+  }
+  assert.ok(parts.length>0);
+  const index=Buffer.from(JSON.stringify({bucket:destination,parts}));
+  const location=object(destination,prefix+archive+'/index.json');
+  await json(location,{method:'PUT',headers:{'Content-Type':'application/json'},body:index});
+  assert.equal(hash(Buffer.from(await (await req(location)).arrayBuffer())),hash(index));
+  console.log('::notice title=Verified '+archive+' backup::'+JSON.stringify({
+    bucket:destination,index:prefix+archive+'/index.json',parts:parts.length,
+    bytes:parts.reduce((sum,part)=>sum+part.bytes,0),sha256:hash(index)
+  }));
+} else {
+  throw Error('Specify capture or store');
+}

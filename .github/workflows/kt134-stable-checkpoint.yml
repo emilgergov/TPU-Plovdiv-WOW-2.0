@@ -29,3 +29,23 @@ jobs:
           path: ${{ runner.temp }}/kt134-workers.tar.gz.gpg
           if-no-files-found: error
           retention-days: 90
+      - env:
+          SNAPSHOT: ${{ runner.temp }}/kt134-snapshot
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/workers-parts"
+          split -b 32M -d -a 6 "$RUNNER_TEMP/kt134-workers.tar.gz.gpg" "$RUNNER_TEMP/workers-parts/part-"
+          node checkpoints/kt134-2026-12-07/data.mjs store "$RUNNER_TEMP/workers-parts" workers
+      - env:
+          SNAPSHOT: ${{ runner.temp }}/kt134-storage
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$SNAPSHOT"
+          cp "$RUNNER_TEMP/kt134-snapshot/manifest.json" "$SNAPSHOT/"
+          node checkpoints/kt134-2026-12-07/data.mjs capture
+          printf '::notice title=Verified storage inventory::%s\n' "$(jq -c . "$SNAPSHOT/storage-manifest.json")"
+          export GNUPGHOME="$(mktemp -d)"
+          gpg --batch --import checkpoints/kt134-2026-12-07/recipient.asc
+          mkdir "$RUNNER_TEMP/storage-parts"
+          tar -C "$SNAPSHOT" -czf - . | gpg --batch --trust-model always --encrypt --recipient 'KT134 checkpoint 2026-12-07' | split -b 32M -d -a 6 - "$RUNNER_TEMP/storage-parts/part-"
+          node checkpoints/kt134-2026-12-07/data.mjs store "$RUNNER_TEMP/storage-parts" storage
