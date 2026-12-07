@@ -1,4 +1,4 @@
-import {originalReviewTypes} from '../../../kt134-auto/kt134-original-dossier-review.mjs';
+import {originalReviewTypes,originalTextMediaTypes,ORIGINAL_TEXT_PART_BYTES} from '../../../kt134-auto/kt134-original-dossier-review.mjs';
 import {getLegalContext} from "./legal-v11-loader.mjs";
 import {createKt134Stage1LeadingHandler} from "./kt134-stage1-leading.mjs";
 import {kt134ReviewerRouteIssues,kt134ReviewerActionMatch} from "./kt134-reviewer-route-alignment.mjs";
@@ -1672,19 +1672,47 @@ async function handleKt134OriginalPage(request,env){
  const extension=Object.keys(originalReviewTypes).find(type=>originalReviewTypes[type]===media);
  if(!["author","reviewer"].includes(role)||!extension)
   return reply({error:"Invalid dossier page"},400);
+ const isText=request.headers.get("X-KT134-Text-Part")==="1";
+ if(isText&&!originalTextMediaTypes.has(media))return reply({error:"Invalid dossier text part"},400);
+ const maxBytes=isText?ORIGINAL_TEXT_PART_BYTES:40_000_000;
  const length=Number(request.headers.get("Content-Length"));
- if(length>40_000_000)return reply({error:"Page exceeds provider transport size"},413);
+ if(length>maxBytes)return reply({error:"Page exceeds provider transport size"},413);
  try{
-  const bytes=new Uint8Array(await request.arrayBuffer());
-  if(bytes.length>40_000_000)return reply({error:"Page exceeds provider transport size"},413);
-  if(!bytes.length||(extension==="pdf"&&new TextDecoder().decode(bytes.subarray(0,5))!=="%PDF-"))
+  const reader=request.body?.getReader();
+  if(!reader)return reply({error:"Empty dossier page"},400);
+  const parts=[];
+  let size=0;
+  try{
+   for(;;){
+    const {done,value}=await reader.read();
+    if(done)break;
+    size+=value.byteLength;
+    if(size>maxBytes){
+     await reader.cancel().catch(()=>{});
+     return reply({error:"Page exceeds provider transport size"},413);
+    }
+    parts.push(value);
+   }
+  }finally{reader.releaseLock();}
+  if(!size)return reply({error:"Empty dossier page"},400);
+  const bytes=new Uint8Array(size);
+  let position=0;
+  for(const part of parts){bytes.set(part,position);position+=part.byteLength;}
+  if(extension==="pdf"&&new TextDecoder().decode(bytes.subarray(0,5))!=="%PDF-")
    return reply({error:"Invalid PDF page"},400);
-  const chunks=[];
-  for(let offset=0;offset<bytes.length;offset+=24576)
-   chunks.push(btoa(String.fromCharCode(...bytes.subarray(offset,offset+24576))));
-  const dataUrl="data:"+media+";base64,"+chunks.join("");
-  const original=media.startsWith("image/")?{type:"input_image",image_url:dataUrl,detail:"high"}:
-   {type:"input_file",filename:"original."+extension,file_data:dataUrl};
+  let original;
+  if(isText){
+   try{
+    original={type:"input_text",text:new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes)};
+   }catch{return reply({error:"Invalid UTF-8 dossier page"},400);}
+  }else{
+   const base64=[];
+   for(let offset=0;offset<bytes.length;offset+=24576)
+    base64.push(btoa(String.fromCharCode(...bytes.subarray(offset,offset+24576))));
+   const dataUrl="data:"+media+";base64,"+base64.join("");
+   original=media.startsWith("image/")?{type:"input_image",image_url:dataUrl,detail:"high"}:
+    {type:"input_file",filename:"original."+extension,file_data:dataUrl};
+  }
   const viewpoint=role==="author"?"Извлечи всички факти с значение за административната преценка.":"Самостоятелно провери всички факти с значение за административната преценка.";
   const upstream=await fetch("https://api.openai.com/v1/responses",{
    method:"POST",signal:AbortSignal.timeout(60000),

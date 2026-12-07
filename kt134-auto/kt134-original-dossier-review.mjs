@@ -66,6 +66,25 @@ export const originalReviewTypes=Object.freeze({
  jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'
 });
 
+// Keep each text request comfortably inside the provider context even for
+// punctuation-heavy CSV/JSON and multibyte Bulgarian text.
+export const ORIGINAL_TEXT_PART_BYTES=16*1024;
+export const originalTextMediaTypes=new Set(['text/plain','text/markdown','application/json','text/csv']);
+
+function* originalTextParts(bytes){
+ const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+ for(let start=0;start<bytes.length;){
+  let end=Math.min(start+ORIGINAL_TEXT_PART_BYTES,bytes.length);
+  // A continuation byte belongs to the code point in the next part.
+  while(end<bytes.length&&(bytes[end]&0xc0)===0x80)end--;
+  if(end<=start)throw dossierError('KT134_ORIGINAL_TEXT_ENCODING_INVALID');
+  const part=bytes.subarray(start,end);
+  try{decoder.decode(part)}catch{throw dossierError('KT134_ORIGINAL_TEXT_ENCODING_INVALID');}
+  yield part;
+  start=end;
+ }
+}
+
 async function reviewWorkbook({document,readWorkbook,reviewPage}){
  const {sourceId,entryIndex,filename,bytes}=document;
  const documentId=JSON.stringify([sourceId,entryIndex??null,filename]);
@@ -111,10 +130,11 @@ async function reviewWorkbook({document,readWorkbook,reviewPage}){
   }
   if(rows.length||batches.length===firstBatch)flush();
  }
+ const parts=batches.flatMap(bytes=>[...originalTextParts(bytes)]);
  return reviewKt134OriginalDossier({
-  inventory:[{documentId,pageCount:batches.length}],
-  pages:batches.map((bytes,index)=>({documentId,filename,pageNumber:index+1,
-   contentType:'text/plain',bytes})),
+  inventory:[{documentId,pageCount:parts.length}],
+  pages:parts.map((bytes,index)=>({documentId,filename,pageNumber:index+1,
+   contentType:'text/plain',textPart:true,bytes})),
   reviewPage
  });
 }
@@ -145,6 +165,18 @@ export async function reviewKt134Original({document,PDFDocument,readWorkbook,dec
  if(extension==='pdf')return reviewKt134PdfOriginal({document,PDFDocument,reviewPage});
  const {sourceId,entryIndex,filename,bytes}=document;
  const documentId=JSON.stringify([sourceId,entryIndex??null,filename]);
+ if(originalTextMediaTypes.has(originalReviewTypes[extension])){
+  // Validate the full byte sequence before sending any portion to either role.
+  // The iterator retains views of the original bytes instead of copying them.
+  let pageCount=0;
+  for(const part of originalTextParts(bytes))pageCount++;
+  function* pages(){
+   let pageNumber=0;
+   for(const part of originalTextParts(bytes))
+    yield {documentId,filename,pageNumber:++pageNumber,bytes:part,contentType:originalReviewTypes[extension],textPart:true};
+  }
+  return reviewKt134OriginalDossier({inventory:[{documentId,pageCount}],pages:pages(),reviewPage});
+ }
  return reviewKt134OriginalDossier({
   inventory:[{documentId,pageCount:1}],
   pages:[{documentId,filename,pageNumber:1,bytes,contentType:originalReviewTypes[extension]}],
