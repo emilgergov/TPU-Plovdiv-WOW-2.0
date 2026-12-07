@@ -135,21 +135,11 @@ jobs:
                   const liveHtml=deployed.modules.find(item=>item.name===module.name);
                   const liveText=Buffer.from(liveHtml.content_base64,'base64').toString();
                   if(['KT134_CINEMATIC_AUTOMATIC_PREVIEW.html','KT134_CINEMATIC_DASHBOARD_PREVIEW.html'].includes(name)){
-                    const blocks=text=>[...text.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi)].map(m=>m[0]);
-                    const patch=execFileSync('python3',['-c',[
-                      'import sys,json,difflib',
-                      'old,new=json.load(sys.stdin)',
-                      'def flatten(blocks): return [line for block in blocks for line in block.splitlines(keepends=True)]',
-                      'a,b=flatten(old),flatten(new)',
-                      'changes=[]',
-                      'for tag,i,j,k,l in difflib.SequenceMatcher(None,a,b,autojunk=False).get_opcodes():',
-                      ' if tag != "equal": changes.append([i,j,b[k:l]])',
-                      'json.dump(dict(sizes=[len(block.splitlines(keepends=True)) for block in new],changes=changes),sys.stdout,ensure_ascii=False)'
-                    ].join('\n')],{input:JSON.stringify([blocks(local.toString()),blocks(liveText)])});
-                    const data=gzipSync(JSON.stringify({id,name,patch:JSON.parse(patch),
-                      digest:sha256(JSON.stringify(blocks(liveText)))})).toString('base64').match(/.{1,8500}/g);
-                    console.log('::notice::KT134_STYLE_SIZE '+name+' '+data.length);
-                    data.slice(0,4).forEach((chunk,index)=>console.log('::notice::KT134_STYLE '+name+' '+index+' '+data.length+' '+chunk));
+                    const blocks=[...liveText.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi)].map(m=>m[0]);
+                    const content=JSON.stringify({id,name,blocks,digest:sha256(JSON.stringify(blocks))});
+                    const data=gzipSync(content).toString('base64').match(/.{1,3900}/g);
+                    writeFileSync(process.env.RUNNER_TEMP+'/'+name+'.style-chunks',
+                      data.map((chunk,index)=>'KT134_STYLE '+name+' '+index+' '+data.length+' '+chunk).join('\n')+'\n');
                   }
                   if(styles(local.toString())!==styles(Buffer.from(liveHtml.content_base64,'base64').toString()))
                     changedGatewayStyles.push(name);
@@ -190,6 +180,171 @@ jobs:
           }
           console.log('Verified KT125 candidate and recovery syntax; captured stable Worker traffic allocations. No upload or deployment.');
           NODE
+      - name: Prepare read-only CSS transfer
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          cat "$RUNNER_TEMP"/*.style-chunks > "$RUNNER_TEMP/styles.ndjson"
+          test "$(wc -l < "$RUNNER_TEMP/styles.ndjson")" -le 400
+      - name: Transfer CSS segments 1
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '1,10p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 2
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '11,20p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 3
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '21,30p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 4
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '31,40p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 5
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '41,50p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 6
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '51,60p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 7
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '61,70p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 8
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '71,80p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 9
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '81,90p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 10
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '91,100p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 11
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '101,110p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 12
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '111,120p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 13
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '121,130p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 14
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '131,140p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 15
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '141,150p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 16
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '151,160p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 17
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '161,170p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 18
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '171,180p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 19
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '181,190p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 20
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '191,200p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 21
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '201,210p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 22
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '211,220p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 23
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '221,230p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 24
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '231,240p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 25
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '241,250p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 26
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '251,260p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 27
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '261,270p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 28
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '271,280p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 29
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '281,290p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 30
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '291,300p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 31
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '301,310p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 32
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '311,320p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 33
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '321,330p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 34
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '331,340p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 35
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '341,350p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 36
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '351,360p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 37
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '361,370p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 38
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '371,380p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 39
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '381,390p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
+      - name: Transfer CSS segments 40
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          sed -n '391,400p' "$RUNNER_TEMP/styles.ndjson" | sed 's/^/::notice::/'
       - name: Archive metadata without changing a branch
         uses: actions/upload-artifact@v4
         with:
