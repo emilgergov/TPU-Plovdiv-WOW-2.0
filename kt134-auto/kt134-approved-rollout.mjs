@@ -140,6 +140,27 @@ async function stage(){
  await writeFile(manifestPath,JSON.stringify({sha,facadeAllocation,records},null,2)+'\n');
 }
 
+async function stageReadHotfix(){
+ const prior=await json(join(temp,'previous','KT134-ROLLOUT.json'));
+ assert.equal(prior.sha,'beaaffa79edc0d58d6511418a9cac7738ab3c3b3');
+ assert.deepEqual(prior.records.map(entry=>entry.worker),order);
+ const active=Object.fromEntries(prior.records.map(entry=>[entry.worker,allocationFor(entry,entry.next)]));
+ await expectAllocation(facade,prior.facadeAllocation);
+ for(const worker of order)await expectAllocation(worker,active[worker]);
+ const previous=prior.records.find(entry=>entry.worker===gateway);
+ const base=await version(gateway,previous.next);
+ const code=await bundle('bridge');
+ const assetShape=({modules,main_module})=>moduleShape(modules.filter(item=>item.name!==main_module));
+ assert.deepEqual(assetShape(code),assetShape(base),'Gateway non-code assets must remain identical');
+ const newSource=Buffer.from(code.modules.find(module=>module.name===code.main_module).content_base64,'base64').toString();
+ assert.ok(newSource.includes('X-KT126-Read-Count')&&newSource.includes('KT126 classic original read rejected'));
+ const smokeResult=await smoke(gateway);
+ const next=await upload(gateway,base,code);
+ const peers=order.filter(worker=>worker!==gateway).map(worker=>({worker,allocation:active[worker]}));
+ await writeFile(manifestPath,JSON.stringify({sha,facadeAllocation:prior.facadeAllocation,peers,
+  records:[{worker:gateway,before:active[gateway],next,smoke:smokeResult}]},null,2)+'\n');
+}
+
 function allocationFor(record,id){
  return [{version_id:id,percentage:100},...record.before.filter(row=>row.percentage===0)];
 }
@@ -150,7 +171,8 @@ async function deploy(worker,versions){
 async function activate(){
  const manifest=await json(manifestPath);
  assert.equal(manifest.sha,sha);
- assert.deepEqual(manifest.records.map(r=>r.worker),order);
+ assert.deepEqual(manifest.records.map(r=>r.worker),manifest.peers?[gateway]:order);
+ for(const peer of manifest.peers??[])await expectAllocation(peer.worker,peer.allocation);
  await expectAllocation(facade,manifest.facadeAllocation);
  for(const entry of manifest.records)await expectAllocation(entry.worker,entry.before);
  const attempted=[];
@@ -163,6 +185,7 @@ async function activate(){
    console.log('Active and smoke-tested',entry.worker,entry.next);
   }
   await expectAllocation(facade,manifest.facadeAllocation);
+  for(const peer of manifest.peers??[])await expectAllocation(peer.worker,peer.allocation);
   for(const entry of manifest.records){
    await expectAllocation(entry.worker,allocationFor(entry,entry.next));
    assert.deepEqual(await smoke(entry.worker),entry.smoke,entry.worker+' composed rollout regression');
@@ -184,5 +207,6 @@ async function activate(){
 }
 
 if(process.argv[2]==='stage')await stage();
+else if(process.argv[2]==='stage-read-hotfix')await stageReadHotfix();
 else if(process.argv[2]==='activate')await activate();
 else assert.fail('Expected stage or activate');

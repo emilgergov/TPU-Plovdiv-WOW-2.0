@@ -1,7 +1,7 @@
 name: KT134 controlled Worker rollout
 on:
   push:
-    branches: [work/kt134-explicit-stage5-action, work/kt134-beaaffa7-rollout]
+    branches: [work/kt134-explicit-stage5-action, work/kt134-beaaffa7-rollout, work/kt134-original-read-rollout]
     paths: ['.github/workflows/kt134-public-archive-range-rollout.yml']
 permissions:
   contents: read
@@ -177,4 +177,50 @@ jobs:
           path: ${{ runner.temp }}/KT134-ROLLOUT.json
           if-no-files-found: error
       - name: Activate in order and restore the baseline on smoke-test failure
+        run: node kt134-auto/kt134-approved-rollout.mjs activate
+
+  original-read-hotfix:
+    if: github.ref_name == 'work/kt134-original-read-rollout'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      APPROVED_SHA: bcafae038886724c781dc101fa2f53230eb2d45f
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require successful regression checks for the exact artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47826203053" --jq .conclusion)" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47826203053" --jq .head_sha)" = "$APPROVED_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          name: KT134-WORKER-CANDIDATE
+          run-id: 47826203053
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: KT134-ROLLBACK-MANIFEST
+          run-id: 47822044440
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous
+      - name: Verify the artifact and stage the gateway only
+        run: |
+          test "$(cat "$RUNNER_TEMP/candidate/source-commit.txt")" = "$APPROVED_SHA"
+          (cd "$RUNNER_TEMP/candidate" && sha256sum --strict -c SHA256SUMS)
+          node kt134-auto/kt134-approved-rollout.mjs stage-read-hotfix
+      - name: Preserve the previous gateway and peer allocations
+        uses: actions/upload-artifact@v4
+        with:
+          name: KT134-ORIGINAL-READ-ROLLBACK
+          path: ${{ runner.temp }}/KT134-ROLLOUT.json
+          if-no-files-found: error
+      - name: Activate the gateway and restore it if a smoke test fails
         run: node kt134-auto/kt134-approved-rollout.mjs activate
