@@ -57,8 +57,20 @@ jobs:
           const active=await get(scripts.replace('/scripts/','/workers/')+'/versions/'+versions[0].version_id+'?include=modules');
           assert.equal(active.modules?.length,1);
           const source=Buffer.from(active.modules[0].content_base64,'base64').toString('utf8');
-          const candidate=patchKt125StateStorage(source);
-          execFileSync(process.execPath,['--input-type=module','--check'],{input:candidate,stdio:['pipe','ignore','ignore']});
+          let candidate;
+          try{candidate=patchKt125StateStorage(source);}
+          catch(error){
+            const detail=String(error.message).split('\n')[0];
+            console.log('::error::'+detail);
+            process.exitCode=1;
+          }
+          if(!candidate)process.exit(1);
+          try{
+            execFileSync(process.execPath,['--input-type=module','--check'],{input:candidate,stdio:['pipe','ignore','ignore']});
+          }catch{
+            console.log('::error::Patched active KT125 module failed syntax validation');
+            process.exit(1);
+          }
           console.log('The active KT125 module accepts the storage patch and parses. No upload or deployment.');
           NODE
       - name: Archive metadata without changing a branch

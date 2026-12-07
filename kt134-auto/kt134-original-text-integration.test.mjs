@@ -244,5 +244,10 @@ test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 M
   assert.equal(ordinal[role].size,set.length);
   for(const { [role]:[page] } of set)assert.equal(ordinal[role].get(page.documentId),page.findings);
   assert.match(out[0].completeCaseEvidence.originalReviews[0][role][0].findings,/78 порции/);
+  const receipt=out[0].completeCaseEvidence.originalReviews[0][role][0].coverage;
+  assert.equal(receipt.pages,set.length);
+  assert.ok(receipt.batches>1&&receipt.sections>=set.length);
+  assert.match(receipt.sha256,/^[a-f0-9]{64}$/);
+  assert.deepEqual(out[1].caseContext.originalReviews[0][role][0].coverage,receipt);
  }
 });

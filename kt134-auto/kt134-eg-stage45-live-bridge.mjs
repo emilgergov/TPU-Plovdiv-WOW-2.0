@@ -66,6 +66,16 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
    }
    return data;
  };
+ // When the combined raw text duplicates an oversized review transport,
+ // send it to both roles in its own waves before constructing the final prompt.
+ const mergeSourceTexts=async documents=>{
+  const records=documents.filter(doc=>typeof doc?.text==='string'&&doc.text.trim()).map((doc,index)=>{
+   const page={documentId:'KT134_EXTRACTED_SOURCE:'+index+':'+String(doc.source??''),
+    pageNumber:1,status:'reviewed',findings:doc.text};
+   return {filename:String(doc.fileName||doc.source||''),author:[page],reviewer:[page]};
+  });
+  return records.length?await mergeOriginalReviews(records,mergeReview):[];
+ };
  const mergeReview=async(role,body)=>{
   const response=await fetchImpl(base+'/kt134/original-page-review',{
    method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'text/plain',
@@ -104,6 +114,15 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
       stage4WithReviews={...stage4WithReviews,completeCaseEvidence:{
        ...stage4WithReviews.completeCaseEvidence,originalReviews
       }};
+      if(byteSize(stage4WithReviews)>1_000_000){
+        const detail=stage4WithReviews.completeCaseEvidence;
+        const mergedTexts=await mergeSourceTexts(detail.sourceTexts||[]);
+        if(mergedTexts.length)stage4WithReviews={...stage4WithReviews,completeCaseEvidence:{
+          ...detail,originalReviews:[...originalReviews,...mergedTexts],
+          sourceTexts:[],sourceTextTruncated:true,
+          sourceTruncationNotice:'Извлечените текстове са прегледани поетапно. Обобщението не замества оригиналите.'
+        }};
+      }
     }
     const transport=hasOriginalReviews?stage4WithReviews:limitKt134Stage4Payload(stage4WithReviews);
     // Only this truthful, bounded evidence set was seen by EG Author/Reviewer.
@@ -191,7 +210,17 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
     let result;
     if(stage5Request.caseContext.originalReviews?.length){
       if(byteSize(stage5Request)>1_000_000){
-        stage5Request.caseContext.originalReviews=await mergeOriginalReviews(x.originalReviews,mergeReview);
+        if(!stage5Request.caseContext.originalReviews.every(item=>item.author?.every(page=>page.aggregate===true)))
+          stage5Request.caseContext.originalReviews=await mergeOriginalReviews(x.originalReviews,mergeReview);
+        if(byteSize(stage5Request)>1_000_000){
+          const mergedTexts=await mergeSourceTexts(stage5Request.caseContext.documents);
+          if(mergedTexts.length){
+            stage5Request.caseContext.originalReviews=[...stage5Request.caseContext.originalReviews,...mergedTexts];
+            stage5Request.caseContext.documents=[];
+            stage5Request.caseContext.sourceTruncationNotice=
+              'Извлечените текстове са прегледани поетапно. Обобщението не замества оригиналите.';
+          }
+        }
       }
       result=await post('/stage5-document',stage5Request);
     }else try{

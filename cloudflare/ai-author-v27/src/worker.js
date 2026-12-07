@@ -1775,7 +1775,10 @@ async function handleKt134OriginalPage(request,env){
   const review=JSON.parse(raw);
   if(!["reviewed","unreadable"].includes(review.status)||typeof review.findings!=="string"||!review.findings.trim())
    return reply({error:"Dossier review incomplete"},502);
-  return reply({role,status:review.status,findings:review.findings});
+  const inputSha256=merge?Array.from(
+   new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),
+   value=>value.toString(16).padStart(2,"0")).join(""):undefined;
+  return reply({role,status:review.status,findings:review.findings,inputSha256});
  }catch{return reply({error:"Dossier review failed"},502);}
 }
 
