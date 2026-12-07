@@ -1,0 +1,44 @@
+{
+  "run": "47852774115",
+  "recipientFingerprint": "A417226596744998EEA9A9D2CB71D97DEE76E7BB",
+  "workers": {
+    "bucket": "kt134-isolated-r2-2026",
+    "index": "__technical_checkpoints__/WOW-KT134-STABLE-2026-12-07/47852774115-1/workers/index.json",
+    "parts": 1,
+    "bytes": 7026851,
+    "sha256": "74f08ca07b22d5ff4c598d905ea6307ea3d50cde9dab003963a873b88dd2e143"
+  },
+  "storage": {
+    "bucket": "kt134-isolated-r2-2026",
+    "index": "__technical_checkpoints__/WOW-KT134-STABLE-2026-12-07/47852774115-1/storage/index.json",
+    "parts": 3,
+    "bytes": 84791195,
+    "sha256": "4e349ba9381a3497d6980fe9e793eea124236fea2a1221c7ecf8a54c828c4f8d"
+  },
+  "inventory": {
+    "databases": [
+      {
+        "id": "0576260a-401e-4953-ad65-a9abb9c76c9d",
+        "bytes": 219337448
+      },
+      {
+        "id": "9f977144-c6f1-4fbf-8262-5c48b818bfb1",
+        "bytes": 32
+      }
+    ],
+    "buckets": [
+      {
+        "bucket": "kt134-isolated-r2-2026",
+        "objects": 2,
+        "bytes": 199419
+      }
+    ],
+    "retainedBindings": [
+      {
+        "name": "KT125_PASSWORDS",
+        "type": "durable_object_namespace",
+        "namespace_id": "6b7ebfd8a34c482babcf79e308bd9506"
+      }
+    ]
+  }
+}

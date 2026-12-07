@@ -1,169 +1,169 @@
 {
-    "captured": "2026-12-07T15:15:35.385Z",
-    "url": "https://tpu-plovdiv-kt134-test.emilgergov.workers.dev/kt134/dashboard?preview=cinematic",
-    "status": 200,
-    "workers": [
+  "captured": "2026-12-07T15:20:31.689Z",
+  "url": "https://tpu-plovdiv-kt134-test.emilgergov.workers.dev/kt134/dashboard?preview=cinematic",
+  "status": 200,
+  "workers": [
+    {
+      "name": "tpu-plovdiv-ai-author-v27",
+      "deployment": "58ab2fd2-a3d9-43cf-81eb-4a4f15ea07bf",
+      "versions": [
         {
-            "name": "tpu-plovdiv-ai-author-v27",
-            "deployment": "58ab2fd2-a3d9-43cf-81eb-4a4f15ea07bf",
-            "versions": [
-                {
-                    "version_id": "31de45cc-4b8a-4505-9716-87bb7fa621f2",
-                    "percentage": 100,
-                    "method": "version",
-                    "hashes": [
-                        {
-                            "module": "worker.js",
-                            "sha256": "9f06971181396b5b300fadd4b0f829d60cfcffb56b72c8579fb440148af05572"
-                        }
-                    ]
-                },
-                {
-                    "version_id": "60dd05e2-efb9-445d-a744-cff04de75bb2",
-                    "percentage": 0,
-                    "method": "version",
-                    "hashes": [
-                        {
-                            "module": "worker.mjs",
-                            "sha256": "1a03efd78d1eaba7fddb32ad11b23b1312c6a9425486354711496b997eb96ecc"
-                        }
-                    ]
-                }
-            ],
-            "bindings": []
+          "version_id": "31de45cc-4b8a-4505-9716-87bb7fa621f2",
+          "percentage": 100,
+          "method": "version",
+          "hashes": [
+            {
+              "module": "worker.js",
+              "sha256": "9f06971181396b5b300fadd4b0f829d60cfcffb56b72c8579fb440148af05572"
+            }
+          ]
         },
         {
-            "name": "tpu-plovdiv-kt134-eg-test",
-            "deployment": "48be0d01-4fdf-40c9-b8e5-44723d9dd4dd",
-            "versions": [
-                {
-                    "version_id": "ecac8b41-8357-47e4-be0b-819a1bda87c3",
-                    "percentage": 100,
-                    "method": "version",
-                    "hashes": [
-                        {
-                            "module": "worker.js",
-                            "sha256": "7c6caaee314af6e175e4f6da57334a307804538fce13c287d28e14ad65cdb297"
-                        }
-                    ]
-                }
-            ],
-            "bindings": []
-        },
-        {
-            "name": "tpu-plovdiv-kt125-local-auth",
-            "deployment": "84cbba9d-cf67-476b-ac84-89c3053fa087",
-            "versions": [
-                {
-                    "version_id": "53a91c7a-d3ef-4c74-bdb2-151913b363ab",
-                    "percentage": 100,
-                    "method": "version",
-                    "hashes": [
-                        {
-                            "module": "worker.mjs",
-                            "sha256": "02ef4d3f4b60540c11c947df77da2072df31972a456d1acf1eec36aa68a6325f"
-                        }
-                    ]
-                },
-                {
-                    "version_id": "907ba06d-3569-4373-b618-fa978b32362f",
-                    "percentage": 0,
-                    "method": "version",
-                    "hashes": [
-                        {
-                            "module": "worker.mjs",
-                            "sha256": "64614b9b2a0c28d92369664ee6dc3e7a2d921f313228621d45f516e67e0694f4"
-                        }
-                    ]
-                }
-            ],
-            "bindings": [
-                {
-                    "name": "KT125_DB",
-                    "type": "d1",
-                    "id": "0576260a-401e-4953-ad65-a9abb9c76c9d"
-                },
-                {
-                    "name": "KT125_PASSWORDS",
-                    "type": "durable_object_namespace",
-                    "namespace_id": "6b7ebfd8a34c482babcf79e308bd9506"
-                }
-            ]
-        },
-        {
-            "name": "kt133-tpu-plovdiv-kt125-local-auth",
-            "deployment": "27db9484-855a-41fe-9af5-a286ee1a6f81",
-            "versions": [
-                {
-                    "version_id": "90ec77a9-f584-4b7f-9037-6cb3065a06fa",
-                    "percentage": 100,
-                    "method": "version",
-                    "hashes": [
-                        {
-                            "module": "gateway.mjs",
-                            "sha256": "8e5240f422cca88d405a0d9806e551a544b26f1d1bbf1a1d8c8bac9205ae6cc5"
-                        }
-                    ]
-                }
-            ],
-            "bindings": []
-        },
-        {
-            "name": "tpu-plovdiv-kt134-test",
-            "deployment": "bab6fee5-17fb-4af3-9f0a-4aa0cb7b414c",
-            "versions": [
-                {
-                    "version_id": "21be144a-fb1e-4a21-b309-dd573d700508",
-                    "percentage": 100,
-                    "method": "version",
-                    "hashes": [
-                        {
-                            "module": "28f511c4b8f19b22dd8175392a24ab21dbf2a9b7-KT134_AUTO_VISUAL_DEMO.html",
-                            "sha256": "f168d35a7e09be69a47adbc9e249c8613f4b9a10820f2ed7c12d2f2c75da8487"
-                        },
-                        {
-                            "module": "2ecc9daa61d35f6ee4e2c89f593cc6fdd2e4771f-KT134_CINEMATIC_AUTOMATIC_PREVIEW.html",
-                            "sha256": "21171bb054c0ffcfb4cf20254675d2cec5775fd2cc7c9d472a001acfbff7bffc"
-                        },
-                        {
-                            "module": "5a74df71b84d9dbbd56933f349a5ff8b9f433256-KT134_PROTECTED_INTEGRATION_UI.html",
-                            "sha256": "a07d435d2fd26e7817db52ad8996c01953b2a62be631bd3618af90ff28922f01"
-                        },
-                        {
-                            "module": "6e2b9475f6eba9c89418802b2adc2233867d4666-KT134_EMBEDDED_DASHBOARD.html",
-                            "sha256": "9103ef3e13d828fca55f29c8c4d19ae7431b47282c2c3d8422c984caeabfa328"
-                        },
-                        {
-                            "module": "8388b03bef223bce91845adfdbcfdba16b8b3b0d-KT134_CINEMATIC_DASHBOARD_PREVIEW.html",
-                            "sha256": "c64bf2ef6e78bad8903295146bdf47c2b70ac9cd4a6d6aab91337af22558be38"
-                        },
-                        {
-                            "module": "a9add6473d4f5c0fa45f98f64aabdcbcdbd6cce9-KT134_CINEMATIC_PORTAL_PREVIEW.html",
-                            "sha256": "d61d726c680d1a6958c2f70ac715e7cc65c240d83fc90045eea19739d5098ad4"
-                        },
-                        {
-                            "module": "df364b7453dcc9e8a5df4664c7c8651515d5ec1e-KT134_TEST_PROEKT_OTGOVOR_VAZRAZHENIE.docx",
-                            "sha256": "9313a3441560472938e98137464b4dd83ec5087d837da421a3d3d70f3fb2e8a9"
-                        },
-                        {
-                            "module": "kt134-kt125-bridge-staging-worker.js",
-                            "sha256": "8758f10477a50abf53d775b0b06c92a87d8932ee2efb5a50123ee55e1a80740c"
-                        }
-                    ]
-                }
-            ],
-            "bindings": [
-                {
-                    "name": "BUCKET",
-                    "type": "r2_bucket",
-                    "bucket_name": "kt134-isolated-r2-2026"
-                },
-                {
-                    "name": "DB",
-                    "type": "d1",
-                    "id": "9f977144-c6f1-4fbf-8262-5c48b818bfb1"
-                }
-            ]
+          "version_id": "60dd05e2-efb9-445d-a744-cff04de75bb2",
+          "percentage": 0,
+          "method": "version",
+          "hashes": [
+            {
+              "module": "worker.mjs",
+              "sha256": "1a03efd78d1eaba7fddb32ad11b23b1312c6a9425486354711496b997eb96ecc"
+            }
+          ]
         }
-    ]
+      ],
+      "bindings": []
+    },
+    {
+      "name": "tpu-plovdiv-kt134-eg-test",
+      "deployment": "48be0d01-4fdf-40c9-b8e5-44723d9dd4dd",
+      "versions": [
+        {
+          "version_id": "ecac8b41-8357-47e4-be0b-819a1bda87c3",
+          "percentage": 100,
+          "method": "version",
+          "hashes": [
+            {
+              "module": "worker.js",
+              "sha256": "7c6caaee314af6e175e4f6da57334a307804538fce13c287d28e14ad65cdb297"
+            }
+          ]
+        }
+      ],
+      "bindings": []
+    },
+    {
+      "name": "tpu-plovdiv-kt125-local-auth",
+      "deployment": "84cbba9d-cf67-476b-ac84-89c3053fa087",
+      "versions": [
+        {
+          "version_id": "53a91c7a-d3ef-4c74-bdb2-151913b363ab",
+          "percentage": 100,
+          "method": "version",
+          "hashes": [
+            {
+              "module": "worker.mjs",
+              "sha256": "02ef4d3f4b60540c11c947df77da2072df31972a456d1acf1eec36aa68a6325f"
+            }
+          ]
+        },
+        {
+          "version_id": "907ba06d-3569-4373-b618-fa978b32362f",
+          "percentage": 0,
+          "method": "version",
+          "hashes": [
+            {
+              "module": "worker.mjs",
+              "sha256": "64614b9b2a0c28d92369664ee6dc3e7a2d921f313228621d45f516e67e0694f4"
+            }
+          ]
+        }
+      ],
+      "bindings": [
+        {
+          "name": "KT125_DB",
+          "type": "d1",
+          "id": "0576260a-401e-4953-ad65-a9abb9c76c9d"
+        },
+        {
+          "name": "KT125_PASSWORDS",
+          "type": "durable_object_namespace",
+          "namespace_id": "6b7ebfd8a34c482babcf79e308bd9506"
+        }
+      ]
+    },
+    {
+      "name": "kt133-tpu-plovdiv-kt125-local-auth",
+      "deployment": "27db9484-855a-41fe-9af5-a286ee1a6f81",
+      "versions": [
+        {
+          "version_id": "90ec77a9-f584-4b7f-9037-6cb3065a06fa",
+          "percentage": 100,
+          "method": "version",
+          "hashes": [
+            {
+              "module": "gateway.mjs",
+              "sha256": "8e5240f422cca88d405a0d9806e551a544b26f1d1bbf1a1d8c8bac9205ae6cc5"
+            }
+          ]
+        }
+      ],
+      "bindings": []
+    },
+    {
+      "name": "tpu-plovdiv-kt134-test",
+      "deployment": "bab6fee5-17fb-4af3-9f0a-4aa0cb7b414c",
+      "versions": [
+        {
+          "version_id": "21be144a-fb1e-4a21-b309-dd573d700508",
+          "percentage": 100,
+          "method": "version",
+          "hashes": [
+            {
+              "module": "28f511c4b8f19b22dd8175392a24ab21dbf2a9b7-KT134_AUTO_VISUAL_DEMO.html",
+              "sha256": "f168d35a7e09be69a47adbc9e249c8613f4b9a10820f2ed7c12d2f2c75da8487"
+            },
+            {
+              "module": "2ecc9daa61d35f6ee4e2c89f593cc6fdd2e4771f-KT134_CINEMATIC_AUTOMATIC_PREVIEW.html",
+              "sha256": "21171bb054c0ffcfb4cf20254675d2cec5775fd2cc7c9d472a001acfbff7bffc"
+            },
+            {
+              "module": "5a74df71b84d9dbbd56933f349a5ff8b9f433256-KT134_PROTECTED_INTEGRATION_UI.html",
+              "sha256": "a07d435d2fd26e7817db52ad8996c01953b2a62be631bd3618af90ff28922f01"
+            },
+            {
+              "module": "6e2b9475f6eba9c89418802b2adc2233867d4666-KT134_EMBEDDED_DASHBOARD.html",
+              "sha256": "9103ef3e13d828fca55f29c8c4d19ae7431b47282c2c3d8422c984caeabfa328"
+            },
+            {
+              "module": "8388b03bef223bce91845adfdbcfdba16b8b3b0d-KT134_CINEMATIC_DASHBOARD_PREVIEW.html",
+              "sha256": "c64bf2ef6e78bad8903295146bdf47c2b70ac9cd4a6d6aab91337af22558be38"
+            },
+            {
+              "module": "a9add6473d4f5c0fa45f98f64aabdcbcdbd6cce9-KT134_CINEMATIC_PORTAL_PREVIEW.html",
+              "sha256": "d61d726c680d1a6958c2f70ac715e7cc65c240d83fc90045eea19739d5098ad4"
+            },
+            {
+              "module": "df364b7453dcc9e8a5df4664c7c8651515d5ec1e-KT134_TEST_PROEKT_OTGOVOR_VAZRAZHENIE.docx",
+              "sha256": "9313a3441560472938e98137464b4dd83ec5087d837da421a3d3d70f3fb2e8a9"
+            },
+            {
+              "module": "kt134-kt125-bridge-staging-worker.js",
+              "sha256": "8758f10477a50abf53d775b0b06c92a87d8932ee2efb5a50123ee55e1a80740c"
+            }
+          ]
+        }
+      ],
+      "bindings": [
+        {
+          "name": "BUCKET",
+          "type": "r2_bucket",
+          "bucket_name": "kt134-isolated-r2-2026"
+        },
+        {
+          "name": "DB",
+          "type": "d1",
+          "id": "9f977144-c6f1-4fbf-8262-5c48b818bfb1"
+        }
+      ]
+    }
+  ]
 }
