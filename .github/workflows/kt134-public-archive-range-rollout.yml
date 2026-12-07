@@ -1,7 +1,7 @@
 name: KT134 controlled Worker rollout
 on:
   push:
-    branches: [work/kt134-explicit-stage5-action, work/kt134-beaaffa7-rollout, work/kt134-original-read-rollout, work/kt134-review-resume-rollout, work/kt134-evidence-merge-rollout, work/kt134-classic-gis-rollout, work/kt134-classic-orientation-rollout]
+    branches: [work/kt134-explicit-stage5-action, work/kt134-beaaffa7-rollout, work/kt134-original-read-rollout, work/kt134-review-resume-rollout, work/kt134-evidence-merge-rollout, work/kt134-classic-gis-rollout, work/kt134-classic-orientation-rollout, work/kt134-classic-revision-rollout]
     paths: ['.github/workflows/kt134-public-archive-range-rollout.yml']
 permissions:
   contents: read
@@ -410,6 +410,57 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: KT134-CLASSIC-ORIENTATION-ROLLBACK
+          path: ${{ runner.temp }}/KT134-ROLLOUT.json
+          if-no-files-found: error
+      - name: Activate in order and restore affected versions if a smoke test fails
+        run: node kt134-auto/kt134-approved-rollout.mjs activate
+
+  classic-revision-and-parcels:
+    if: github.ref_name == 'work/kt134-classic-revision-rollout'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      APPROVED_SHA: 59d9b617e943d96981103fd4d88f3b708cd86ac0
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 59d9b617e943d96981103fd4d88f3b708cd86ac0
+          path: approved
+          persist-credentials: false
+      - name: Require successful regression checks for the exact artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47846075326" --jq .conclusion)" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47846075326" --jq .head_sha)" = "$APPROVED_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          name: KT134-CLASSIC-ORIENTATION-ROLLBACK
+          run-id: 47844009431
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous
+      - uses: actions/download-artifact@v4
+        with:
+          name: KT134-WORKER-CANDIDATE
+          run-id: 47846075326
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/candidate
+      - name: Verify and stage the tested classic author and facade
+        run: |
+          test "$(cat "$RUNNER_TEMP/candidate/source-commit.txt")" = "$APPROVED_SHA"
+          (cd "$RUNNER_TEMP/candidate" && sha256sum --strict -c SHA256SUMS)
+          node kt134-auto/kt134-approved-rollout.mjs stage-classic-revision-repair
+      - name: Preserve the previous gateway and peer allocations
+        uses: actions/upload-artifact@v4
+        with:
+          name: KT134-CLASSIC-REVISION-ROLLBACK
           path: ${{ runner.temp }}/KT134-ROLLOUT.json
           if-no-files-found: error
       - name: Activate in order and restore affected versions if a smoke test fails

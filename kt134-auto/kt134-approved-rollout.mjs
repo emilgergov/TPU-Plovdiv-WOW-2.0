@@ -326,9 +326,10 @@ async function stageClassicGis(){
 }
 
 async function stageClassicOrientation(){
+ const repair=process.argv[2]==='stage-classic-revision-repair';
  const prior=await json(join(temp,'previous','KT134-ROLLOUT.json'));
- assert.equal(prior.sha,'fca84ee6ca22b6db1d8708dd0776c9ed42e88efb');
- assert.deepEqual(prior.records.map(entry=>entry.worker),[facade]);
+ assert.equal(prior.sha,repair?'6d818ebb770a1d2a9dcea0bbb3cef8bad2427981':'fca84ee6ca22b6db1d8708dd0776c9ed42e88efb');
+ assert.deepEqual(prior.records.map(entry=>entry.worker),repair?[author,facade]:[facade]);
  const active=Object.fromEntries([
   ...prior.peers.map(peer=>[peer.worker,peer.allocation]),
   ...prior.records.map(entry=>[entry.worker,allocationFor(entry,entry.next)])
@@ -349,7 +350,7 @@ async function stageClassicOrientation(){
  const main=base.modules.find(item=>item.name===base.main_module);
  const original=Buffer.from(main.content_base64,'base64').toString('utf8');
  const anchor='const response=await __kt133Core.fetch(request,env,ctx);';
- assert.equal(original.split(anchor).length,2,'Classic facade response anchor');
+ if(!repair)assert.equal(original.split(anchor).length,2,'Classic facade response anchor');
  assert.ok(original.includes('sealed.push(previous)'),'Existing classic merge hook must stay active');
  const paths=[...classicGisScripts,'vt03/kt80/KT82_NORMATIVE_GATE_V585.js'];
  const entry='/module/vt03/kt80/KT83_VT02_P1_P6_VISUAL_TEST.html';
@@ -390,7 +391,14 @@ async function stageClassicOrientation(){
    }
   }
   `;
- const source=original.replace(anchor,()=>patch);
+ let source;
+ if(repair){
+  const first=original.indexOf('  const kt134ContextURL=new URL(request.url);');
+  const end=original.indexOf("  if(request.method==='GET'&&response.ok&&",first+1);
+  assert.ok(first>=0&&end>first&&original.slice(first,end).includes('return new HTMLRewriter()'),
+   'Current versioned classic orientation hook not found');
+  source=original.slice(0,first)+patch+original.slice(end);
+ }else source=original.replace(anchor,()=>patch);
  const code={main_module:base.main_module,modules:base.modules.map(item=>
   item===main?{...item,content_base64:Buffer.from(source).toString('base64')}:item)};
  const probes=await smoke(facade);
@@ -450,7 +458,7 @@ try {
  if(process.argv[2]==='stage')await stage();
  else if(['stage-read-hotfix','stage-resume-hotfix','stage-merge-hotfix'].includes(process.argv[2]))await stageReadHotfix();
  else if(process.argv[2]==='stage-classic-gis')await stageClassicGis();
- else if(process.argv[2]==='stage-classic-orientation')await stageClassicOrientation();
+ else if(['stage-classic-orientation','stage-classic-revision-repair'].includes(process.argv[2]))await stageClassicOrientation();
  else if(process.argv[2]==='activate')await activate();
  else assert.fail('Expected stage or activate');
 }catch(error){
