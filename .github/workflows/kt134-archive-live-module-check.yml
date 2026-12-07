@@ -1,7 +1,7 @@
 name: Verify the deployed archive handler references
 on:
   push:
-    branches: [work/kt134-explicit-stage5-action]
+    branches: [work/kt134-explicit-stage5-action, work/kt134-merge-audit]
     paths: ['.github/workflows/kt134-archive-live-module-check.yml']
 permissions:
   contents: read
@@ -27,6 +27,47 @@ jobs:
            return Buffer.from(version.modules.find(m=>m.name===version.main_module).content_base64,'base64').toString();
           }
           const [native,automatic]=await Promise.all(['tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt134-test'].map(worker));
+          if(process.env.GITHUB_REF_NAME==='work/kt134-merge-audit'){
+            const settings=await get('scripts/tpu-plovdiv-kt125-local-auth/settings');
+            const id=settings.bindings.find(binding=>binding.name==='KT125_DB')?.id;
+            assert.ok(id);
+            const origin='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1';
+            const headers={Authorization:'Bearer '+process.env.CF_TOKEN};
+            const response=await fetch(origin+'/d1/database/'+id+'/query',{
+              method:'POST',headers:{...headers,'Content-Type':'application/json'},
+              body:JSON.stringify({sql:'SELECT case_id,revision FROM kt126_registry WHERE internal_number=?',params:['EG-2026-000025']})
+            });
+            assert.ok(response.ok,'D1 case metadata HTTP '+response.status);
+            const row=(await response.json()).result?.[0]?.results?.[0];
+            assert.ok(row,'Case metadata unavailable');
+            const config=await get('scripts/tpu-plovdiv-kt134-test/settings');
+            const bucket=config.bindings.find(binding=>binding.name==='BUCKET')?.bucket_name;
+            assert.ok(bucket,'Review bucket metadata unavailable');
+            const key='kt134/original-review/v1/'+row.case_id+'/'+row.revision;
+            let stored;
+            for(const path of [key+'.json',encodeURIComponent(key+'.json')]){
+              stored=await fetch(origin+'/r2/buckets/'+bucket+'/objects/'+path,{headers});
+              if(stored.ok)break;
+            }
+            console.log('::notice::KT134 checkpoint HTTP '+stored.status);
+            if(stored.ok){
+              const data=await stored.json();
+              const roles={author:0,reviewer:0},pages=new Map(),lengths=[];
+              for(const [key,value] of Object.entries(data)){
+                const [identity,doc,page,role]=JSON.parse(key);
+                assert.ok(role==='author'||role==='reviewer');
+                assert.equal(value.role,role);assert.equal(value.documentId,doc);assert.equal(value.pageNumber,page);
+                assert.ok(['reviewed','unreadable'].includes(value.status)&&value.findings.trim());
+                roles[role]++;
+                const ref=JSON.stringify([identity,doc,page]);
+                pages.set(ref,(pages.get(ref)||0)+1);
+                lengths.push(new TextEncoder().encode(JSON.stringify(value.findings)).length);
+              }
+              console.log('::notice::KT134 checkpoint census '+JSON.stringify({roles,pages:pages.size,
+                unpaired:[...pages.values()].filter(count=>count!==2).length,maxBytes:Math.max(0,...lengths)}));
+            }
+            return;
+          }
           const helper=native.match(/^async function getSourcePartRange\([\s\S]*?^\}/m)?.[0];
           assert.ok(helper,'Range helper missing');
           const original=native.match(/^async function getSourcePart\([\s\S]*?^\}/m)?.[0];
