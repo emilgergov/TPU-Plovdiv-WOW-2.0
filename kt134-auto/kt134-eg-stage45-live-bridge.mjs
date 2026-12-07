@@ -140,6 +140,10 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
     const match=chosen(d.reviewedText);
     if(!match)invalid('EG_STAGE5_PANEL_NOT_FOUND');
     const stage4=x.stage4;
+    const detail=stage4.completeCaseEvidence;
+    const reviewedOriginals=detail?.originalReviews?.length>0;
+    const sourceTexts=detail?.sourceTexts||[];
+    const establishedFacts=(stage4.evidence||[]).filter(x=>x.status==='established');
     const stage5Request={
       task:'draft_stage5_document',requestId:stage4.requestId,
       caseId,subject:stage4.subject,scope:stage4.scope,
@@ -162,8 +166,9 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
        gis:stage4.completeCaseEvidence?.gis||null,
        pdf1Ref:stage4.completeCaseEvidence?.pdf1Ref||null,
        pdf2Ref:stage4.completeCaseEvidence?.pdf2Ref||null,
-       documents:(stage4.completeCaseEvidence?.sourceTexts||[]).slice(0,20).map(x=>({source:x.source,text:String(x.text||'').slice(0,2800)})),
-       confirmedFacts:(stage4.evidence||[]).filter(x=>x.status==='established').slice(0,40)
+       documents:reviewedOriginals?sourceTexts:sourceTexts.slice(0,20)
+        .map(x=>({source:x.source,text:String(x.text||'').slice(0,2800)})),
+       confirmedFacts:reviewedOriginals?establishedFacts:establishedFacts.slice(0,40)
       }
     };
     if(!stage5Request.documentTitle)invalid('EG_STAGE5_NO_DOCUMENT_TITLE');

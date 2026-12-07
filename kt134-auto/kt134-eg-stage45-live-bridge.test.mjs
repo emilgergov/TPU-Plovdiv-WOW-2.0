@@ -6,7 +6,7 @@ const id='EG-2026-000004',revision='2',evidenceRevision='rev2',digest='a'.repeat
 const rec=type=>({type,caseId:id,sourceId:'synthetic-'+type,digest,verifiedAt:'2026-11-25'});
 const authorText='ИЗБРАН ПАНЕЛ: 17 — Отговор по жалба\n'+'А'.repeat(135);
 const reviewerText='ИЗБРАН ПАНЕЛ: 19 — Произнасяне по възражение\n'+'Б'.repeat(135);
-function fixture({documents=[],stage5MaxBytes=Infinity}={}){
+function fixture({documents=[],originalReviews,evidence=[],stage5MaxBytes=Infinity}={}){
  const calls=[];let wordText='';
  const ctx={principal:{source:'KT125_SERVER',authenticated:true,status:'active',userId:'expert',roles:['expert']},
  caseRecord:{id,revision,subject:'Синтетична преписка',registryNumber:'PD-004',registryConfirmed:true,status:'active',ownerUserId:'expert',gisMode:'required'},
@@ -29,9 +29,9 @@ function fixture({documents=[],stage5MaxBytes=Infinity}={}){
  fetchImpl,stage4RequestFactory:async()=>({task:'draft_normative_proposal',caseId:id,
  subject:ctx.caseRecord.subject,scope:'Синтетичен обхват',parcelIds:[],
  requestId:'request-4',evidenceRevision,incomingReference:ctx.caseRecord.registryNumber,
- completeCaseEvidence:{sourceTexts:documents}})});
+ evidence,completeCaseEvidence:{sourceTexts:documents}})});
  const adapters={loadProtectedContext:async()=>ctx,loadEvidenceBundle:async()=>({caseId:id,revision,
- serverVerified:true,caseIsolated:true,receiptRefs:Object.values(ctx.evidence).map(v=>v.type+':'+v.digest)}),
+ originalReviews,serverVerified:true,caseIsolated:true,receiptRefs:Object.values(ctx.evidence).map(v=>v.type+':'+v.digest)}),
  ...eg,buildDraftWord:async({content})=>{wordText=content;return new Uint8Array(512)}};
  return {ctx,calls,stage4Result,adapters,wordText:()=>wordText};
 }
@@ -73,4 +73,19 @@ test('oversized Stage 5 falls back after upstream 413 without changing the signe
  assert.equal(request.reviewerIntermediateProof,'synthetic-proof');
  assert.deepEqual(request.caseContext.documents.map(d=>d.source),documents.map(d=>d.source));
  assert.ok(request.caseContext.documents.every(d=>d.excerptOnly===true&&d.text.includes('извадка')));
+});
+
+test('original review Stage5 handoff preserves source text and established facts past former cutoffs',async()=>{
+ const documents=Array.from({length:24},(_,i)=>({source:'Документ '+i,text:'Ж'.repeat(3100)+' край '+i}));
+ const evidence=Array.from({length:42},(_,i)=>({factId:'FACT_'+i,status:'established',value:'Факт '+i}));
+ const page={documentId:'D-24',pageNumber:1,status:'reviewed',findings:'Последен източник'};
+ const originalReviews=[{filename:'original.txt',author:[{...page,role:'author'}],reviewer:[{...page,role:'reviewer'}]}];
+ const f=fixture({documents,evidence,originalReviews});
+ const result=await run(f);
+ assert.equal(result.stage5.panelId,19);
+ const context=f.calls[1].body.caseContext;
+ assert.deepEqual(context.documents,documents);
+ assert.deepEqual(context.confirmedFacts,evidence);
+ assert.deepEqual(context.originalReviews,originalReviews);
+ assert.equal(f.calls[1].body.reviewerIntermediateProof,'synthetic-proof');
 });

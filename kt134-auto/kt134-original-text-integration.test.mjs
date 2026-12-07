@@ -129,3 +129,24 @@ test('a same-size corrupt response from KT125 never reaches original review',asy
  const [source]=await reader({caseId,request:new Request(base,{headers:{Cookie:'session=synthetic'}})});
  await assert.rejects(source.read(),/KT126_ORIGINAL_CHECKSUM_MISMATCH/);
 });
+
+test('authenticated Stage4 and Stage5 stop streaming bodies that exceed the transport bound',async t=>{
+ const provider=t.mock.method(globalThis,'fetch',async()=>assert.fail('provider called'));
+ for(const endpoint of ['/stage4-proposal','/stage5-document']){
+  let sent=0,cancelled=false;
+  const body=new ReadableStream({
+   pull(controller){
+    sent++;
+    if(sent>6){controller.close();return;}
+    controller.enqueue(new Uint8Array(256*1024).fill(0x20));
+   },
+   cancel(){cancelled=true;}
+  });
+  const result=await author.fetch(new Request(base+endpoint,{
+   method:'POST',headers:{Authorization:'Bearer synthetic'},body,duplex:'half'
+  }),env);
+  assert.equal(result.status,413);
+  assert.equal(cancelled,true);
+ }
+ assert.equal(provider.mock.callCount(),0);
+});

@@ -66,7 +66,11 @@ async function serveClassic(request,url,env,previewQuery){
   return Response.redirect(new URL('/auth/login'+previewQuery,url),303);
  }
  const headers=new Headers();
- for(const name of ['Accept','Content-Type','Range','If-Match','If-None-Match']){
+ const allowedHeaders=['Accept','Content-Type','Range','If-Match','If-None-Match'];
+ // KT125 verifies these against the case, the authenticated actor and the
+ // current registry revision. Preserve them on the classic author hop.
+ if(authorRequest)allowedHeaders.push('X-KT126-Case','X-KT126-Revision');
+ for(const name of allowedHeaders){
   const value=request.headers.get(name);
   if(value!==null)headers.set(name,value);
  }

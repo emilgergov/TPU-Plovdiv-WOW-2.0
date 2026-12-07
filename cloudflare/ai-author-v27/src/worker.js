@@ -261,6 +261,30 @@ const KT100_VERIFIED_PROVISIONS=Object.freeze([
   applicable:null,sourceKind:"verified_offline_archival_provision_extract"}
 ]);
 
+const MAX_STAGE_JSON_BYTES=1_000_000;
+async function readStageJson(request){
+ if(Number(request.headers.get("content-length")||0)>MAX_STAGE_JSON_BYTES)return null;
+ const reader=request.body?.getReader();
+ if(!reader)throw new Error("Missing JSON body");
+ const decoder=new TextDecoder("utf-8",{fatal:true});
+ let bytes=0;
+ let raw="";
+ try{
+  for(;;){
+   const {done,value}=await reader.read();
+   if(done)break;
+   bytes+=value.byteLength;
+   if(bytes>MAX_STAGE_JSON_BYTES)return null;
+   raw+=decoder.decode(value,{stream:true});
+  }
+  raw+=decoder.decode();
+  return {payload:JSON.parse(raw),bytes};
+ }finally{
+  await reader.cancel().catch(()=>{});
+  reader.releaseLock();
+ }
+}
+
 async function handleStage4Proposal(request,env){
  if(request.method!=="POST")return reply({error:"Method not allowed"},405);
  const tokens=[env.AI_AUTHOR_PASSWORD_V27,env.AI_AUTHOR_ACCESS_TOKEN]
@@ -269,15 +293,11 @@ async function handleStage4Proposal(request,env){
  if(!tokens.some(t=>(request.headers.get("Authorization")||"")==="Bearer "+t))
   return reply({error:"Unauthorized"},401);
  const MAX_STAGE4_BYTES=100000;
- const MAX_ORIGINAL_STAGE4_BYTES=1_000_000;
- if(Number(request.headers.get("content-length")||0)>MAX_ORIGINAL_STAGE4_BYTES)
-  return reply({error:"Payload too large"},413);
  let payload,payloadBytes;
  try{
-  const raw=await request.text();
-  payloadBytes=new TextEncoder().encode(raw).length;
-  if(payloadBytes>MAX_ORIGINAL_STAGE4_BYTES)return reply({error:"Payload too large"},413);
-  payload=JSON.parse(raw);
+  const result=await readStageJson(request);
+  if(!result)return reply({error:"Payload too large"},413);
+  ({payload,bytes:payloadBytes}=result);
  }catch{return reply({error:"Invalid JSON"},400)}
  if(payloadBytes>MAX_STAGE4_BYTES&&!(payload?.kt134AutomaticInterim===true&&
     Array.isArray(payload?.completeCaseEvidence?.originalReviews)&&payload.completeCaseEvidence.originalReviews.length))
@@ -1159,7 +1179,7 @@ function stage5ListCaseParcels(body,parcelIds){
 
 function stage5RecipientCaseContext(caseContext){
  if(!caseContext)return null;
- const {pdf1Ref,pdf2Ref,gis,...facts}=caseContext;
+ const {pdf1Ref,pdf2Ref,gis,originalReviews,...facts}=caseContext;
  if(!gis)return {...facts,gis:null};
  const {pdf1Ref:gisPdf1Ref,pdf1Status,analysisMode,stage3Status,limitations,...spatialFacts}=gis;
  return {...facts,gis:spatialFacts};
@@ -1234,9 +1254,11 @@ async function handleStage5Document(request,env){
  if(!env.OPENAI_API_KEY||!tokens.length)return reply({error:"Service unavailable"},503);
  if(!tokens.some(t=>request.headers.get("Authorization")==="Bearer "+t))return reply({error:"Unauthorized"},401);
  let input;
- try{const raw=await request.text();const size=new TextEncoder().encode(raw).length;
-  if(size>1_000_000)return reply({error:"Payload too large"},413);
-  input=JSON.parse(raw);
+ try{
+  const result=await readStageJson(request);
+  if(!result)return reply({error:"Payload too large"},413);
+  const {payload,bytes:size}=result;
+  input=payload;
   if(size>100000&&!(input?.automaticReviewerIntermediate===true&&
      Array.isArray(input.caseContext?.originalReviews)&&input.caseContext.originalReviews.length))
    return reply({error:"Payload too large"},413);}
