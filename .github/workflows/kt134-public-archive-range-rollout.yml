@@ -1,13 +1,14 @@
-name: Retry transient failures reading the public archive
+name: KT134 controlled Worker rollout
 on:
   push:
-    branches: [work/kt134-explicit-stage5-action]
+    branches: [work/kt134-explicit-stage5-action, work/kt134-beaaffa7-rollout]
     paths: ['.github/workflows/kt134-public-archive-range-rollout.yml']
 permissions:
   contents: read
 concurrency: wow-public-worker-rollout
 jobs:
   publish:
+    if: github.ref_name == 'work/kt134-explicit-stage5-action'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
@@ -132,3 +133,48 @@ jobs:
            throw error;
           }
           JS
+
+  approved-candidate:
+    if: github.ref_name == 'work/kt134-beaaffa7-rollout'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: read
+      actions: read
+    env:
+      APPROVED_SHA: beaaffa79edc0d58d6511418a9cac7738ab3c3b3
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: beaaffa79edc0d58d6511418a9cac7738ab3c3b3
+          path: approved
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: KT134-WORKER-CANDIDATE
+          run-id: 47821041808
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: KT134-native-case-picker-contract
+          run-id: 47821041889
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/baseline
+      - name: Verify the approved artifact and stage versions without changing traffic
+        run: |
+          test "$(cat "$RUNNER_TEMP/candidate/source-commit.txt")" = "$APPROVED_SHA"
+          (cd "$RUNNER_TEMP/candidate" && sha256sum --strict -c SHA256SUMS)
+          node kt134-auto/kt134-approved-rollout.mjs stage
+      - name: Preserve the verified allocations and compatible KT125 recovery version
+        uses: actions/upload-artifact@v4
+        with:
+          name: KT134-ROLLBACK-MANIFEST
+          path: ${{ runner.temp }}/KT134-ROLLOUT.json
+          if-no-files-found: error
+      - name: Activate in order and restore the baseline on smoke-test failure
+        run: node kt134-auto/kt134-approved-rollout.mjs activate

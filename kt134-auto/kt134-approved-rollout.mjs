@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readdir,readFile,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+const account='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers';
+const token=process.env.CF_TOKEN?.trim();
+const temp=process.env.RUNNER_TEMP;
+const sha=process.env.APPROVED_SHA;
+assert.ok(token&&temp&&sha);
+const candidateDir=join(temp,'candidate');
+const manifestPath=join(temp,'KT134-ROLLOUT.json');
+const gateway='tpu-plovdiv-kt134-test';
+const native='tpu-plovdiv-kt125-local-auth';
+const facade='kt133-tpu-plovdiv-kt125-local-auth';
+const author='tpu-plovdiv-ai-author-v27';
+const eg='tpu-plovdiv-kt134-eg-test';
+const order=[author,eg,native,gateway];
+const sha256=value=>createHash('sha256').update(value).digest('hex');
+const json=async path=>JSON.parse(await readFile(path,'utf8'));
+
+async function api(scope,worker,path,body){
+ const response=await fetch(account+'/'+scope+'/'+worker+path,{
+  method:body?'POST':'GET',signal:AbortSignal.timeout(90000),
+  headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},
+  body:body?JSON.stringify(body):undefined
+ });
+ const payload=await response.json().catch(()=>({}));
+ assert.ok(response.ok&&payload.success,worker+path+' HTTP '+response.status+' '+(payload.errors||[]).map(e=>e.code).join(','));
+ return payload.result;
+}
+async function allocation(worker){
+ const {deployments}=await api('scripts',worker,'/deployments');
+ return deployments[0].versions.map(({version_id,percentage})=>({version_id,percentage}));
+}
+const shape=rows=>[...rows].sort((a,b)=>a.version_id.localeCompare(b.version_id));
+async function expectAllocation(worker,expected){
+ assert.deepEqual(shape(await allocation(worker)),shape(expected),worker+' allocation changed');
+}
+const version=(worker,id)=>api('workers',worker,'/versions/'+id+'?include=modules');
+const bindingShape=list=>list.map(({name,type,service,entrypoint,id,bucket_name,namespace_id})=>
+ JSON.stringify({name,type,service,entrypoint,id,bucket_name,namespace_id})).sort();
+const moduleShape=modules=>modules.map(({name,content_base64})=>
+ name+':'+sha256(Buffer.from(content_base64,'base64'))).sort();
+
+async function bundle(directory){
+ const root=join(candidateDir,directory);
+ const entries=await readdir(root,{recursive:true});
+ const types={js:'application/javascript+module',mjs:'application/javascript+module',
+  html:'text/plain',docx:'application/octet-stream',wasm:'application/wasm'};
+ const modules=[];
+ for(const name of entries.sort()){
+  const content_type=types[name.split('.').at(-1)];
+  if(content_type)modules.push({name,content_type,content_base64:(await readFile(join(root,name))).toString('base64')});
+  else if(name.includes('.')&&!/\.(map|md)$/.test(name))assert.fail('Unclassified bundle file '+name);
+ }
+ const entry=modules.filter(module=>!module.name.includes('/')&&/\.m?js$/.test(module.name));
+ assert.equal(entry.length,1,directory+' entry module');
+ // Wrangler imports are relative to its emitted main module, so keep emitted names.
+ return {main_module:entry[0].name,modules};
+}
+
+async function upload(worker,base,code){
+ const payload={...code,bindings:base.bindings.map(({name})=>({name,type:'inherit',version_id:base.id})),
+  compatibility_date:base.compatibility_date,compatibility_flags:base.compatibility_flags||[]};
+ if(base.limits)payload.limits=base.limits;
+ const next=await api('workers',worker,'/versions',payload);
+ const verified=await version(worker,next.id);
+ assert.equal(verified.main_module,code.main_module);
+ assert.deepEqual(moduleShape(verified.modules),moduleShape(code.modules),worker+' uploaded module integrity');
+ assert.deepEqual(bindingShape(verified.bindings),bindingShape(base.bindings),worker+' binding integrity');
+ assert.equal(verified.compatibility_date,base.compatibility_date);
+ assert.deepEqual([...(verified.compatibility_flags||[])].sort(),[...(base.compatibility_flags||[])].sort());
+ console.log('Verified staged version',worker,next.id);
+ return next.id;
+}
+
+const routes={
+ [author]:['/health'],[eg]:['/health','/legal-archive-health'],
+ [native]:['/auth/login'],[gateway]:['/auth/login','/kt134/dashboard?preview=cinematic','/kt134/final-test?embedded=1&preview=cinematic',
+  '/kt134/automatic-health','/kt134/native-authorization-health','/kt134/profile?preview=cinematic',
+  '/__kt133_institutional_word.mjs']
+};
+async function smoke(worker){
+ const out={};
+ for(const path of routes[worker]){
+  const response=await fetch('https://'+worker+'.emilgergov.workers.dev'+path,{
+   redirect:'manual',signal:AbortSignal.timeout(18000)
+  });
+  assert.ok(response.status<500,worker+path+' HTTP '+response.status);
+  if(path==='/auth/login')assert.match(await response.text(),/<form\b/i,worker+' login');
+  else await response.body?.cancel();
+  out[path]=response.status;
+ }
+ return out;
+}
+
+async function stage(){
+ const baseline=await json(join(temp,'baseline','KT134_RELEASE_BASELINE.json'));
+ assert.equal(baseline.commit,sha);
+ assert.deepEqual(baseline.releaseOrder,order);
+ assert.deepEqual(baseline.bindingMismatches,[]);
+ assert.deepEqual(baseline.changedGatewayStyles,[]);
+ assert.deepEqual(baseline.missingGatewayHtml,[]);
+ assert.deepEqual(baseline.gatewayMainMismatches??[],[]);
+ assert.ok(Object.values(baseline.wordAndReaderChecks).every(value=>value===true));
+ const patch=await import(pathToFileURL(join(process.cwd(),'approved/kt134-auto/kt125-state-chunks.mjs')));
+ const facadeAllocation=baseline.liveInventory[facade].map(({id})=>({version_id:id,percentage:100}));
+ await expectAllocation(facade,facadeAllocation);
+ const records=[];
+ const codes={};
+ for(const [worker,directory] of [[author,'classic-author'],[eg,'eg'],[gateway,'bridge']])
+  codes[worker]=await bundle(directory);
+ for(const worker of order){
+  const before=baseline.stable[worker];
+  await expectAllocation(worker,before);
+  const primary=before.filter(item=>item.percentage>0);
+  assert.equal(primary.length,1);
+  assert.equal(primary[0].percentage,100);
+  const base=await version(worker,primary[0].version_id);
+  const record={worker,before,smoke:await smoke(worker)};
+  if(worker===native){
+   assert.equal(base.id,baseline.kt125.baseVersion);
+   assert.equal(base.modules.length,1);
+   const main=base.modules[0];
+   const source=Buffer.from(main.content_base64,'base64').toString('utf8');
+   const recovery=patch.patchKt125StateRecovery(source);
+   const candidate=patch.patchKt125ClassicStateClient(patch.patchKt125StateTransfer(patch.patchKt125StateStorage(source)));
+   assert.equal(sha256(recovery),baseline.kt125.recoveryCandidateSha256);
+   assert.equal(sha256(candidate),baseline.kt125.storageCandidateSha256);
+   const moduleFor=text=>({main_module:base.main_module,modules:[{name:main.name,content_type:main.content_type,
+    content_base64:Buffer.from(text).toString('base64')}]});
+   record.recovery=await upload(worker,base,moduleFor(recovery));
+   codes[worker]=moduleFor(candidate);
+  }
+  record.next=await upload(worker,base,codes[worker]);
+  records.push(record);
+ }
+ await writeFile(manifestPath,JSON.stringify({sha,facadeAllocation,records},null,2)+'\n');
+}
+
+function allocationFor(record,id){
+ return [{version_id:id,percentage:100},...record.before.filter(row=>row.percentage===0)];
+}
+async function deploy(worker,versions){
+ await api('scripts',worker,'/deployments',{strategy:'percentage',versions});
+ await expectAllocation(worker,versions);
+}
+async function activate(){
+ const manifest=await json(manifestPath);
+ assert.equal(manifest.sha,sha);
+ assert.deepEqual(manifest.records.map(r=>r.worker),order);
+ await expectAllocation(facade,manifest.facadeAllocation);
+ for(const entry of manifest.records)await expectAllocation(entry.worker,entry.before);
+ const attempted=[];
+ try{
+  for(const entry of manifest.records){
+   await expectAllocation(entry.worker,entry.before);
+   attempted.push(entry);
+   await deploy(entry.worker,allocationFor(entry,entry.next));
+   assert.deepEqual(await smoke(entry.worker),entry.smoke,entry.worker+' public route regression');
+   console.log('Active and smoke-tested',entry.worker,entry.next);
+  }
+  await expectAllocation(facade,manifest.facadeAllocation);
+  for(const entry of manifest.records){
+   await expectAllocation(entry.worker,allocationFor(entry,entry.next));
+   assert.deepEqual(await smoke(entry.worker),entry.smoke,entry.worker+' composed rollout regression');
+  }
+ }catch(error){
+  console.error(error.message);
+  for(const entry of attempted.reverse()){
+   try{
+    const current=shape(await allocation(entry.worker));
+    if(JSON.stringify(current)===JSON.stringify(shape(entry.before)))continue;
+    assert.deepEqual(current,shape(allocationFor(entry,entry.next)),entry.worker+' concurrent traffic change');
+    const target=entry.recovery?allocationFor(entry,entry.recovery):entry.before;
+    await deploy(entry.worker,target);
+    console.log('Restored',entry.worker,target.map(v=>v.version_id).join(','));
+   }catch(rollbackError){console.error('ROLLBACK ACTION REQUIRED',entry.worker,rollbackError.message);}
+  }
+  throw error;
+ }
+}
+
+if(process.argv[2]==='stage')await stage();
+else if(process.argv[2]==='activate')await activate();
+else assert.fail('Expected stage or activate');
