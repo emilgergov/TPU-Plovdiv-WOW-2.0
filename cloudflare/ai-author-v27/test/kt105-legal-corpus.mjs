@@ -46,3 +46,11 @@ const extra=await getArticleFromV11('zbr','31');
 assert(extra.text?.includes('Чл. 31'),'article is locally retrievable on demand');
 await assert.rejects(()=>getLegalContext({archiveSHA256:'wrong',subject:'test'}),/archive hash mismatch/);
 console.log('PASS: all 22 V11 documents accessible with digest verification, exact selected legal articles and distinct annexes.');
+
+const lateCaseTexts=Array.from({length:65},()=>('Фактическа хронология. '.repeat(100)));
+lateCaseTexts.push('x'.repeat(37000)+' възражение');
+const lateLegalContext=await getLegalContext({
+ archiveSHA256:'8d3851affd72fb44b4d663920196e00ec317c8e45d36fc16c6ad6b0ce965226c',
+ subject:'Предмет',scope:'Обхват',caseTexts:lateCaseTexts
+});
+assert.ok(lateLegalContext.legalProvisions.some(x=>x.act==='АПК'&&x.reference==='чл. 34'));

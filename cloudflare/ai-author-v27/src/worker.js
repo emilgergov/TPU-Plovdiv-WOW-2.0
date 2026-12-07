@@ -400,20 +400,20 @@ async function handleStage4Proposal(request,env){
  const detail=payload.completeCaseEvidence&&typeof payload.completeCaseEvidence==="object"
   &&!Array.isArray(payload.completeCaseEvidence)?payload.completeCaseEvidence:{};
  const automaticEvidence=payload.kt134AutomaticInterim===true;
- const sourceTexts=(Array.isArray(detail.sourceTexts)?
-  (automaticEvidence?detail.sourceTexts:detail.sourceTexts.slice(0,60)):[]).map(d=>({
-  source:text(d?.source,200),text:text(d?.text,16000),totalChars:Number(d?.totalChars)||0,
+ const sourceTexts=(Array.isArray(detail.sourceTexts)?detail.sourceTexts:[]).map(d=>({
+  source:text(d?.source,200),text:typeof d?.text==="string"?d.text:"",totalChars:Number(d?.totalChars)||0,
   truncated:d?.truncated===true,verified:false
  })).filter(d=>d.source&&d.text);
- const documentRecords=Array.isArray(detail.documentRecords)?
-  (automaticEvidence?detail.documentRecords:detail.documentRecords.slice(0,35)):[];
+ const documentRecords=Array.isArray(detail.documentRecords)?detail.documentRecords:[];
  // KT105-A: server-side original, unabridged text of the selected V11 provisions.
  // No dossier bytes, API key or archive ZIP are included in public GitHub Pages.
  let verifiedLegalCorpus;
  try{
   verifiedLegalCorpus=await getLegalContext({
    archiveSHA256:payload.archive.sha256,subject:payload.subject,scope:payload.scope,
-   caseTexts:sourceTexts.slice(0,12).map(x=>x.text.slice(0,950))
+   caseTexts:[...sourceTexts.map(x=>x.text),
+    ...(Array.isArray(detail.originalReviews)?detail.originalReviews.flatMap(record=>
+      Array.isArray(record?.author)?record.author.map(page=>page?.findings||""):[]):[])]
   });
   if(verifiedLegalCorpus.legalProvisions.length<8)throw new Error("Missing essential legal provisions");
  }catch{

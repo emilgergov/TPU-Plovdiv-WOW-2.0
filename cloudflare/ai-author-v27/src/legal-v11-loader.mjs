@@ -118,8 +118,13 @@ function relatedArticles(caseText){
 }
 export async function getLegalContext({archiveSHA256,subject="",scope="",caseTexts=[]}={}){
  if(archiveSHA256!==SOURCE_ARCHIVE_SHA256)throw new Error("V11 archive hash mismatch");
- const caseText=[subject,scope,...caseTexts.slice(0,12)].join(" ").slice(0,36000);
- const picks=[...ESSENTIAL,...relatedArticles(caseText)];
+ // Scan each source independently. The authenticated archive still
+ // supplies every result; extracted case text only selects candidates.
+ const matched=new Map(ESSENTIAL.map(pair=>[pair.join('#'),pair]));
+ for(const source of [subject,scope,...caseTexts]){
+  for(const pair of relatedArticles(source))matched.set(pair.join('#'),pair);
+ }
+ const picks=[...matched.values()];
  const ids=[...new Set([...picks.map(x=>x[0]),"zoos","ovosAnnex2"])];
  const sources=new Map();
  for(const id of ids)sources.set(id,await unpack(id));

@@ -61,10 +61,11 @@ jobs:
           npm install --no-save --ignore-scripts --no-audit --no-fund fflate@0.8.2 pdf-lib@1.17.1 bmp-js@0.1.0 utif@3.1.0 fast-png@6.4.0 https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
           out="$RUNNER_TEMP/kt134-worker-candidate"
           npx --yes wrangler@4 deploy --config kt134-auto/wrangler.eg-staging.toml --dry-run --outdir "$out/eg"
+          npx --yes wrangler@4 deploy --config cloudflare/ai-author-v27/wrangler.toml --dry-run --outdir "$out/classic-author"
           npx --yes wrangler@4 deploy --config kt134-auto/wrangler.auth-bridge.toml --dry-run --outdir "$out/bridge"
           printf '%s\n' "$GITHUB_SHA" > "$out/source-commit.txt"
           cd "$out"
-          find bridge eg -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          find bridge eg classic-author -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
       - name: Archive dry-run Worker bundles for release review
         if: github.ref_name == 'kt134-large-dossier'
         uses: actions/upload-artifact@v4
