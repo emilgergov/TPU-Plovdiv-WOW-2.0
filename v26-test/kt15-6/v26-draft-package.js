@@ -262,13 +262,12 @@ function normativePdf(results,register){
   {text:'Пространствените резултати са представени в самостоятелния документ „ТПУ Пловдив — ГИС анализ“. Настоящият документ използва резултатите му, без да ги замества.'},
   {text:'Пространствен резултат по имоти: '+gisSummary},
   {text:'III. Нормативни и документални основания',style:'sub'},
-  {text:'Нормативните основания са извлечени от интегрирания нормативен архив на ТПУ Пловдив, приет за актуален до следващото му планово обновяване. Приложимостта към конкретната преписка се преценява от експерт.',fontSize:8},
-  ...records.filter(r=>r.article&&r.source).map(r=>({
-   text:String(r.title||'Нормативен акт')+' — '+String(r.article)+'; '+String(r.purpose||r.verified_scope||'')+'; Източник: МОСВ ('+String(r.id||'архив')+')',margin:[0,1,0,2],unbreakable:false
-  })),
-  ...(records.some(r=>r.verified===true&&r.article&&r.verified_scope)?[]:[{text:'НЯМА ДАННИ за конкретни разпоредби в интегрирания архив.',fontSize:8}]),
-  {text:'Нормативните цитати са справочни; преценката за приложимост се извършва от експерт.',fontSize:7.8},
-  {text:'IV. Приложимост към инвестиционното предложение',style:'sub',pageBreak:'before'},
+  {text:'Нормативните основания по-долу са справочни. За конкретната преписка се използват само разпоредби с проследим първичен източник и проверен обхват; приложимостта се преценява индивидуално.',fontSize:8},
+  ...records.filter(r=>r.revision_verified===true&&r.verified===true&&r.verified_scope&&r.article&&/^https:\/\//.test(String(r.source||''))&&(!r.zone_code||zoneMap.has(r.zone_code))).map(r=>({text:String(r.title||'Нормативен акт')+' — '+String(r.article)+'; обхват: '+String(r.verified_scope)+'; източник: '+String(r.source),fontSize:8})),
+  {text:'Пространственото пресичане само по себе си не доказва нарушение на режим.'},
+  ...applicable.flatMap(r=>[{text:r.title,bold:true,fontSize:9},...r.sources.map(source=>{let label;try{const u=new URL(String(source));label=u.hostname.replace(/^www\./,'')+(u.pathname.toLowerCase().includes('protectedsite')?' / страница на защитената зона':' / нормативен документ')}catch(_){label='Официален източник'}return {text:label,link:String(source),color:'#165c86',fontSize:8,decoration:'underline'};})]),
+  ...(applicable.length?[]:[{text:'В интегрирания нормативен архив няма относима референция за този обхват.'}]),
+  {text:'IV. Приложимост към инвестиционното предложение',style:'sub'},
   {text:resolvedTitle?'За предложение „'+resolvedTitle+'“ относимостта на посочените основания се разглежда спрямо описаните дейности и пространствените резултати от документа „ТПУ Пловдив — ГИС анализ“. Режимите на конкретна зона се преценяват отделно; настоящата справка не установява автоматично допустимост или забрана.':'Предметът и дейностите подлежат на потвърждение преди индивидуална преценка за приложимост на режимите.'},
 
   ...zones.map(z=>({text:'Защитена зона '+z.code+(z.name?' „'+z.name+'“':'')+': пространственото пресичане е установено в документа „ТПУ Пловдив — ГИС анализ“. Приложимостта на конкретните режими се преценява спрямо заявените дейности.'})),
@@ -279,8 +278,8 @@ function normativePdf(results,register){
  ];
  const def=pdfDef('Нормативни и документални референции',content);
  // Compact only Annex 2; leave the approved GIS Annex 1 layout untouched.
- def.pageMargins=[26,8,26,8];
- def.defaultStyle={...def.defaultStyle,fontSize:7.7,lineHeight:0.89};
+ def.pageMargins=[42,16,42,16];
+ def.defaultStyle={...def.defaultStyle,fontSize:7.9,lineHeight:0.97};
  def.styles={...def.styles,heading:{...def.styles.heading,fontSize:12.5,margin:[0,0,0,4]},sub:{...def.styles.sub,fontSize:9,margin:[0,2,0,1]}};
  // Avoid splitting the short expert conclusion onto an otherwise blank second page.
  const conclusionIndex=def.content.findIndex(x=>x?.text==='V. Експертен извод');
@@ -315,21 +314,10 @@ async function make(results,roles,register){
   }
   register={...register,verifiedCaseMetadata:caseMetadata};
  const dossierEvidence=register?.unifiedContext?.commonEvidence||null;
- // KT20.1: optional expert-approved AI payload enters the EXISTING real browser renderers.
- // The default V26 path is unchanged until the approval flow supplies this payload.
- const authored=register?.approvedAuthorPayload||null;
- if(authored){
-  if(authored.ready!==true||authored.schema!=='KT19_7_WORD_PAYLOAD_V1'||authored.dossierId!==register?.dossierId)throw Error('КТ20.1: несъответстващ или неодобрен AI проект.');
-  const aiSections=['construction','electricity','water_supply','wastewater'].map(key=>String(authored.classical?.[key]||'').trim());
-  if(aiSections.some(x=>!x)||!String(authored.expert?.text||'').trim())throw Error('КТ20.1: непълен одобрен AI текст.');
-  paragraphs.splice(0,paragraphs.length,...aiSections);
-  caseMetadata.subject=String(authored.heading||'').trim();
-  if(!caseMetadata.subject)throw Error('КТ20.1: липсва редактирано заглавие.');
- }
  const expertDraft=window.V26ExpertDraft?.build({results,roles:normalized,determination,metadata:caseMetadata,paragraphs,evidence:dossierEvidence});
  if(!expertDraft)throw Error('КТ13: липсва единният експертен проект.');
  if(!window.V26ExpertWord?.make)throw Error('КТ13: липсва генераторът за експертния Word.');
- const expertWord=await window.V26ExpertWord.make(authored?{...expertDraft,authoredText:String(authored.expert.text)}:expertDraft,register.mapSvg);
+ const expertWord=await window.V26ExpertWord.make(expertDraft,register.mapSvg);
  const prefixes=expertDraft.scenario==='Б'?['С реализацията','Електроснабдяването','Водозахранването','Отпадъчните води']:['С реализацията','Електроснабдяването','Водоснабдяването','Отпадъчните води'];
  const classicParagraphs=expertDraft.characterization.map((value,i)=>{const text=String(value||'').trim();if(!text)return text;return text.startsWith(prefixes[i])?text:prefixes[i]+' — '+text;});
  const classicWord=await window.V26TemplateWord.make(expertDraft.scenario,classicParagraphs,expertDraft.metadata);
