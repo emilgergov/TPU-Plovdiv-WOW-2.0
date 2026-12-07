@@ -58,6 +58,14 @@ test('native SQL stores and restores several parts without changing ACL or revis
  assert.equal(await patched.write(db,'two',{revision:0,state:large},'denied','state',{userId:'other'}),false);
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM kt126_state_parts').get().n,3);
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM audit').get().n,2);
+ sql.exec(`CREATE TRIGGER reject_test_part BEFORE INSERT ON kt126_state_parts
+  WHEN NEW.revision=3 AND NEW.part=1 BEGIN SELECT RAISE(ABORT,'test part failure'); END;`);
+ await assert.rejects(patched.write(db,'one',{revision:2,state:large},'rolled-back'),/test part failure/);
+ assert.equal((await patched.read(db,'one')).record.revision,2);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM kt126_state_parts').get().n,3);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM audit').get().n,2);
+ sql.exec("UPDATE kt126_state_parts SET bytes=zeroblob(length(bytes)) WHERE case_id='one' AND part=1");
+ await assert.rejects(patched.read(db,'one'),/KT126_STATE_CHECKSUM_MISMATCH/u);
  sql.exec("DELETE FROM kt126_state_parts WHERE case_id='one' AND part=1");
  await assert.rejects(patched.read(db,'one'),/KT126_STATE_PARTS_INCOMPLETE/u);
 });
