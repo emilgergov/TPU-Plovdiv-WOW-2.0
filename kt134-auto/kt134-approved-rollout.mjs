@@ -412,23 +412,32 @@ async function stageClassicOrientation(){
 function allocationFor(record,id){
  return [{version_id:id,percentage:100},...record.before.filter(row=>row.percentage===0)];
 }
-async function deploy(worker,versions){
+const equalAllocation=(left,right)=>JSON.stringify(shape(left))===JSON.stringify(shape(right));
+async function deploy(worker,versions,previous){
  await api('scripts',worker,'/deployments',{strategy:'percentage',versions});
- await expectAllocation(worker,versions);
+ for(let attempt=0;;attempt++){
+  const current=await allocation(worker);
+  if(equalAllocation(current,versions))return;
+  assert.ok(attempt<11&&equalAllocation(current,previous),worker+' allocation did not converge');
+  await new Promise(resolve=>setTimeout(resolve,1500));
+ }
 }
-async function activate(){
+async function activate(resume=false){
  const manifest=await json(manifestPath);
  assert.equal(manifest.sha,sha);
  assert.deepEqual(manifest.records.map(r=>r.worker),manifest.classicOrientation?[author,facade]:manifest.classicGis?[facade]:manifest.mergeHotfix?mergeOrder:manifest.peers?[gateway]:order);
  for(const peer of manifest.peers??[])await expectAllocation(peer.worker,peer.allocation);
- await expectAllocation(facade,manifest.facadeAllocation);
- for(const entry of manifest.records)await expectAllocation(entry.worker,entry.before);
+ if(!resume||!manifest.records.some(entry=>entry.worker===facade))
+  await expectAllocation(facade,manifest.facadeAllocation);
  const attempted=[];
  try{
   for(const entry of manifest.records){
-   await expectAllocation(entry.worker,entry.before);
+   const target=allocationFor(entry,entry.next);
+   const current=await allocation(entry.worker);
+   const atTarget=resume&&equalAllocation(current,target);
+   if(!atTarget)assert.deepEqual(shape(current),shape(entry.before),entry.worker+' allocation changed before activation');
    attempted.push(entry);
-   await deploy(entry.worker,allocationFor(entry,entry.next));
+   if(!atTarget)await deploy(entry.worker,target,entry.before);
    assert.deepEqual(await smoke(entry.worker),entry.smoke,entry.worker+' public route regression');
    console.log('Active and smoke-tested',entry.worker,entry.next);
   }
@@ -446,7 +455,7 @@ async function activate(){
     if(JSON.stringify(current)===JSON.stringify(shape(entry.before)))continue;
     assert.deepEqual(current,shape(allocationFor(entry,entry.next)),entry.worker+' concurrent traffic change');
     const target=entry.recovery?allocationFor(entry,entry.recovery):entry.before;
-    await deploy(entry.worker,target);
+    await deploy(entry.worker,target,allocationFor(entry,entry.next));
     console.log('Restored',entry.worker,target.map(v=>v.version_id).join(','));
    }catch(rollbackError){console.error('ROLLBACK ACTION REQUIRED',entry.worker,rollbackError.message);}
   }
@@ -459,7 +468,7 @@ try {
  else if(['stage-read-hotfix','stage-resume-hotfix','stage-merge-hotfix'].includes(process.argv[2]))await stageReadHotfix();
  else if(process.argv[2]==='stage-classic-gis')await stageClassicGis();
  else if(['stage-classic-orientation','stage-classic-revision-repair'].includes(process.argv[2]))await stageClassicOrientation();
- else if(process.argv[2]==='activate')await activate();
+ else if(['activate','resume-activation'].includes(process.argv[2]))await activate(process.argv[2]==='resume-activation');
  else assert.fail('Expected stage or activate');
 }catch(error){
  const detail=String(error.message).slice(0,2500).replaceAll('%','%25').replaceAll('\r','%0D').replaceAll('\n','%0A');

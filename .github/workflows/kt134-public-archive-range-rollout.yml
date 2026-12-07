@@ -1,7 +1,7 @@
 name: KT134 controlled Worker rollout
 on:
   push:
-    branches: [work/kt134-explicit-stage5-action, work/kt134-beaaffa7-rollout, work/kt134-original-read-rollout, work/kt134-review-resume-rollout, work/kt134-evidence-merge-rollout, work/kt134-classic-gis-rollout, work/kt134-classic-orientation-rollout, work/kt134-classic-revision-rollout]
+    branches: [work/kt134-explicit-stage5-action, work/kt134-beaaffa7-rollout, work/kt134-original-read-rollout, work/kt134-review-resume-rollout, work/kt134-evidence-merge-rollout, work/kt134-classic-gis-rollout, work/kt134-classic-orientation-rollout, work/kt134-classic-revision-rollout, work/kt134-classic-revision-reconcile]
     paths: ['.github/workflows/kt134-public-archive-range-rollout.yml']
 permissions:
   contents: read
@@ -465,3 +465,26 @@ jobs:
           if-no-files-found: error
       - name: Activate in order and restore affected versions if a smoke test fails
         run: node kt134-auto/kt134-approved-rollout.mjs activate
+
+  reconcile-classic-revision:
+    if: github.ref_name == 'work/kt134-classic-revision-reconcile'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      APPROVED_SHA: cda0076c620ee1b73765a149bf5b520207b4a3f8
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: KT134-CLASSIC-REVISION-ROLLBACK
+          run-id: 47846663283
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}
+      - name: Reconcile only the recorded classic allocations and verify the rollout
+        run: node kt134-auto/kt134-approved-rollout.mjs resume-activation
