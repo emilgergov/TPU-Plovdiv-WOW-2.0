@@ -233,7 +233,7 @@ jobs:
       contents: read
       actions: read
     env:
-      APPROVED_SHA: e1a90f08264c51da2a37dc9a6c8854b0d5514fc0
+      APPROVED_SHA: 7a4ad3c73c5569cf8ea51c749306c5a2a369d91c
       CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
       - uses: actions/checkout@v4
@@ -243,12 +243,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47830842647" --jq .conclusion)" = success
-          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47830842647" --jq .head_sha)" = "$APPROVED_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47831180307" --jq .conclusion)" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47831180307" --jq .head_sha)" = "$APPROVED_SHA"
       - uses: actions/download-artifact@v4
         with:
           name: KT134-WORKER-CANDIDATE
-          run-id: 47830842647
+          run-id: 47831180307
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/candidate
       - uses: actions/download-artifact@v4
