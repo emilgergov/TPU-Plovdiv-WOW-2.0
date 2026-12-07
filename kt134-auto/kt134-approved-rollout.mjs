@@ -17,6 +17,7 @@ const facade='kt133-tpu-plovdiv-kt125-local-auth';
 const author='tpu-plovdiv-ai-author-v27';
 const eg='tpu-plovdiv-kt134-eg-test';
 const order=[author,eg,native,gateway];
+const mergeOrder=[author,eg,facade,gateway];
 const sha256=value=>createHash('sha256').update(value).digest('hex');
 const json=async path=>JSON.parse(await readFile(path,'utf8'));
 
@@ -78,7 +79,8 @@ async function upload(worker,base,code){
 
 const routes={
  [author]:['/health'],[eg]:['/health','/legal-archive-health'],
- [native]:['/auth/login'],[gateway]:['/auth/login','/kt134/dashboard?preview=cinematic','/kt134/final-test?embedded=1&preview=cinematic',
+ [native]:['/auth/login'],[facade]:['/auth/login','/__kt133_approved_visuals.css',
+  '/module/vt03/kt80/integration/kt134-classic-evidence-waves.mjs'],[gateway]:['/auth/login','/kt134/dashboard?preview=cinematic','/kt134/final-test?embedded=1&preview=cinematic',
   '/kt134/automatic-health','/kt134/native-authorization-health','/kt134/profile?preview=cinematic',
   '/__kt133_institutional_word.mjs']
 };
@@ -142,8 +144,9 @@ async function stage(){
 
 async function stageReadHotfix(){
  const prior=await json(join(temp,'previous','KT134-ROLLOUT.json'));
- const resumeHotfix=process.argv[2]==='stage-resume-hotfix';
- assert.equal(prior.sha,resumeHotfix?'bcafae038886724c781dc101fa2f53230eb2d45f':'beaaffa79edc0d58d6511418a9cac7738ab3c3b3');
+ const mergeHotfix=process.argv[2]==='stage-merge-hotfix';
+ const resumeHotfix=mergeHotfix||process.argv[2]==='stage-resume-hotfix';
+ assert.equal(prior.sha,mergeHotfix?'7a4ad3c73c5569cf8ea51c749306c5a2a369d91c':resumeHotfix?'bcafae038886724c781dc101fa2f53230eb2d45f':'beaaffa79edc0d58d6511418a9cac7738ab3c3b3');
  assert.deepEqual(prior.records.map(entry=>entry.worker),resumeHotfix?[gateway]:order);
  const active=Object.fromEntries([
   ...(prior.peers??[]).map(peer=>[peer.worker,peer.allocation]),
@@ -170,10 +173,12 @@ async function stageReadHotfix(){
   main.content_base64=Buffer.from(newSource.replace(importName,'./'+previousWord[0].name)).toString('base64');
  }
  code.modules=code.modules.map(module=>isDemoWord(module)?previousWord[0]:module);
- const changedScreen=module=>resumeHotfix&&/^[a-f0-9]+-KT134_(CINEMATIC_AUTOMATIC_PREVIEW|PROTECTED_INTEGRATION_UI)\.html$/.test(module.name);
+ const changedScreen=module=>resumeHotfix&&!mergeHotfix&&/^[a-f0-9]+-KT134_(CINEMATIC_AUTOMATIC_PREVIEW|PROTECTED_INTEGRATION_UI)\.html$/.test(module.name);
  if(resumeHotfix){
   assert.ok(base.bindings.some(binding=>binding.name==='BUCKET'&&binding.type==='r2_bucket'));
   assert.ok(newSource.includes('review_continues')&&newSource.includes('kt134/original-review/v1/'));
+ }
+ if(!mergeHotfix&&resumeHotfix){
   const scripts=/<script type="module">[\s\S]*?<\/script>/g;
   const screens=code.modules.filter(changedScreen);
   assert.equal(screens.length,2);
@@ -191,11 +196,48 @@ async function stageReadHotfix(){
  }
  const assetShape=({modules,main_module})=>moduleShape(modules.filter(item=>item.name!==main_module&&!changedScreen(item)));
  assert.deepEqual(assetShape(code),assetShape(base),'Gateway non-code assets must remain identical');
+ const records=[];
+ if(mergeHotfix){
+  for(const [worker,directory] of [[author,'classic-author'],[eg,'eg']]){
+   const before=active[worker];
+   const upstream=await version(worker,before.find(row=>row.percentage===100).version_id);
+   const modules=await bundle(directory);
+   assert.deepEqual(assetShape(modules),assetShape(upstream),worker+' assets must remain identical');
+   const probes=await smoke(worker);
+   records.push({worker,before,next:await upload(worker,upstream,modules),smoke:probes});
+  }
+  const classicBefore=prior.facadeAllocation;
+  const classicBase=await version(facade,classicBefore.find(row=>row.percentage===100).version_id);
+  const classicEntry=classicBase.modules.find(item=>item.name===classicBase.main_module);
+  const original=Buffer.from(classicEntry.content_base64,'base64').toString('utf8');
+  const anchor='const response=await __kt133Core.fetch(request,env,ctx);';
+  assert.equal(original.split(anchor).length,2,'Classic facade response anchor');
+  const updated=await readFile('approved/vt03/kt80/integration/kt134-classic-evidence-waves.mjs','utf8');
+  assert.ok(updated.includes('sealed.push(previous)')&&!updated.includes('bytes(receipt.findings)>4096'));
+  const route=routes[facade][2];
+  const hook=`
+  if(request.method==='GET' && response.ok && new URL(request.url).pathname===${JSON.stringify(route)} &&
+      /javascript|ecmascript/.test(response.headers.get('content-type')||'')){
+   await response.body?.cancel().catch(()=>{});
+   const headers=new Headers(response.headers);
+   headers.delete('content-length');headers.delete('content-encoding');headers.delete('etag');
+   headers.set('cache-control','no-store, private');
+   return new Response(${JSON.stringify(updated)},{status:response.status,headers});
+  }
+  `;
+  const replacement=original.replace(anchor,()=>anchor+hook);
+  const classicCode={main_module:classicBase.main_module,modules:classicBase.modules.map(item=>
+   item===classicEntry?{...item,content_base64:Buffer.from(replacement).toString('base64')}:item)};
+  const probes=await smoke(facade);
+  records.push({worker:facade,before:classicBefore,next:await upload(facade,classicBase,classicCode),smoke:probes});
+ }
  const smokeResult=await smoke(gateway);
  const next=await upload(gateway,base,code);
- const peers=order.filter(worker=>worker!==gateway).map(worker=>({worker,allocation:active[worker]}));
- await writeFile(manifestPath,JSON.stringify({sha,facadeAllocation:prior.facadeAllocation,peers,
-  records:[{worker:gateway,before:active[gateway],next,smoke:smokeResult}]},null,2)+'\n');
+ records.push({worker:gateway,before:active[gateway],next,smoke:smokeResult});
+ const peers=order.filter(worker=>!records.some(entry=>entry.worker===worker))
+  .map(worker=>({worker,allocation:active[worker]}));
+ await writeFile(manifestPath,JSON.stringify({sha,facadeAllocation:prior.facadeAllocation,peers,mergeHotfix,
+  records},null,2)+'\n');
 }
 
 function allocationFor(record,id){
@@ -208,7 +250,7 @@ async function deploy(worker,versions){
 async function activate(){
  const manifest=await json(manifestPath);
  assert.equal(manifest.sha,sha);
- assert.deepEqual(manifest.records.map(r=>r.worker),manifest.peers?[gateway]:order);
+ assert.deepEqual(manifest.records.map(r=>r.worker),manifest.mergeHotfix?mergeOrder:manifest.peers?[gateway]:order);
  for(const peer of manifest.peers??[])await expectAllocation(peer.worker,peer.allocation);
  await expectAllocation(facade,manifest.facadeAllocation);
  for(const entry of manifest.records)await expectAllocation(entry.worker,entry.before);
@@ -221,7 +263,7 @@ async function activate(){
    assert.deepEqual(await smoke(entry.worker),entry.smoke,entry.worker+' public route regression');
    console.log('Active and smoke-tested',entry.worker,entry.next);
   }
-  await expectAllocation(facade,manifest.facadeAllocation);
+  if(!manifest.mergeHotfix)await expectAllocation(facade,manifest.facadeAllocation);
   for(const peer of manifest.peers??[])await expectAllocation(peer.worker,peer.allocation);
   for(const entry of manifest.records){
    await expectAllocation(entry.worker,allocationFor(entry,entry.next));
@@ -245,7 +287,7 @@ async function activate(){
 
 try {
  if(process.argv[2]==='stage')await stage();
- else if(['stage-read-hotfix','stage-resume-hotfix'].includes(process.argv[2]))await stageReadHotfix();
+ else if(['stage-read-hotfix','stage-resume-hotfix','stage-merge-hotfix'].includes(process.argv[2]))await stageReadHotfix();
  else if(process.argv[2]==='activate')await activate();
  else assert.fail('Expected stage or activate');
 }catch(error){
