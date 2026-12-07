@@ -10,10 +10,11 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      SNAPSHOT: ${{ runner.temp }}/kt134-snapshot
     steps:
       - uses: actions/checkout@v4
       - run: |
+        env:
+          SNAPSHOT: ${{ runner.temp }}/kt134-snapshot
           set -euo pipefail
           mkdir -m 700 "$SNAPSHOT"
           node checkpoints/kt134-2026-12-07/capture.mjs
