@@ -75,12 +75,8 @@ function init(){
   cancelRequest();
   const controller=new AbortController();pending=controller;
   const confirmed=state().subjectConfirmed;
-  const payload={task:'kt134_spatial_orientation',subject:subject(),scope:scope(),parcelIds:confirmed.parcelIds||[]};
-  const record=root.KT126Registry?.current?.();
-  const headers={'Content-Type':'application/json'};
-  if(record?.case_id&&Number.isSafeInteger(record.revision)){
-   headers['X-KT126-Case']=record.case_id;headers['X-KT126-Revision']=String(record.revision);
-  }
+  const caseId=root.KT126Registry?.current?.()?.case_id;
+  const payload={task:'kt134_spatial_orientation',caseId,subject:subject(),scope:scope(),parcelIds:confirmed.parcelIds||[]};
   const start=performance.now();
   const tick=()=>{
    const seconds=Math.floor((performance.now()-start)/1000);
@@ -90,12 +86,62 @@ function init(){
   elapsedTimer=setInterval(tick,1000);
   proposal.textContent='Изчаква се предложение от ЕГ.';reason.textContent='';
   try{
-   const response=await root.fetch('/kt126/author/scope-improve',{method:'POST',credentials:'same-origin',
-    headers,body:JSON.stringify(payload),signal:controller.signal});
-   if(pending!==controller||state()?.subjectConfirmed!==confirmed)return;
+   if(!caseId)throw Error('Първо отворете регистрираната преписка.');
+   const isCurrent=()=>pending===controller&&state()?.subjectConfirmed===confirmed&&
+    root.KT126Registry?.current?.()?.case_id===caseId;
+   const readRevision=async()=>{
+    const r=await root.fetch('/kt134/case-status?caseId='+encodeURIComponent(caseId),{
+     credentials:'same-origin',cache:'no-store',signal:controller.signal
+    });
+    if(!r.ok)throw Error('Ревизията на преписката не може да бъде проверена. '+eglError(r.status));
+    const version=await r.json();
+    if(version.caseId!==caseId||!Number.isSafeInteger(version.revision)||version.revision<0)
+     throw Error('Регистърът не върна валидна ревизия за текущата преписка.');
+    return version.revision;
+   };
+   const submit=revision=>root.fetch('/kt126/author/scope-improve',{method:'POST',credentials:'same-origin',
+    headers:{'Content-Type':'application/json','X-KT126-Case':caseId,'X-KT126-Revision':String(revision)},
+    body:JSON.stringify(payload),signal:controller.signal});
+   const revision=await readRevision();
+   if(!isCurrent())return;
+   let response=await submit(revision);
+   if(!isCurrent())return;
+   if(response.status===409){
+    let conflict=await response.json().catch(()=>({}));
+    if(!isCurrent())return;
+    if(/^(Преписката е променена по време на анализа|Данните на преписката са променени)\./u.test(conflict.error||'')){
+     // Stage 2 can autosave while the model runs. Retry only when the latest
+     // saved confirmation still matches the submitted subject, scope and parcels.
+     const refreshed=await root.fetch('/kt126/registry/'+encodeURIComponent(caseId),{
+      credentials:'same-origin',cache:'no-store',signal:controller.signal
+     });
+     if(!refreshed.ok)throw Error('Текущото състояние не може да бъде проверено. '+eglError(refreshed.status));
+     const snapshot=await refreshed.json();
+     let saved=snapshot.state;
+     if(saved?.format==='KT126-GZIP-1'){
+      const bytes=Uint8Array.from(atob(saved.payload),char=>char.charCodeAt(0));
+      saved=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+     }
+     if(!isCurrent())return;
+     const previous=saved?.state?.subjectConfirmed;
+     const savedIds=root.V26ParcelEditor?.normalize(saved?.values?.kt80ParcelInput||'');
+     const sameParcels=savedIds&&!savedIds.invalid.length&&!savedIds.uncertain.length&&
+      JSON.stringify([...savedIds.ids].sort())===JSON.stringify([...payload.parcelIds].sort());
+     const latest=snapshot.record;
+     if(latest?.case_id===caseId&&Number.isSafeInteger(latest.revision)&&latest.revision>revision&&sameParcels&&
+        previous?.expertConfirmed===true&&previous.scopeConfirmed===true&&
+        normalize(previous.text)===payload.subject&&normalize(previous.scope)===payload.scope){
+      response=await submit(latest.revision);
+      if(!isCurrent())return;
+      if(response.status===409)conflict=await response.json().catch(()=>({}));
+     }
+    }
+    if(response.status===409)throw Error(typeof conflict.error==='string'&&conflict.error?
+     conflict.error:'Ревизията на преписката е променена. Потвърдете отново предмета и обхвата.');
+   }
    if(!response.ok)throw Error(eglError(response.status));
    const result=await response.json();
-   if(pending!==controller||state()?.subjectConfirmed!==confirmed)return;
+   if(!isCurrent())return;
    if(!['REQUIRED','NOT_REQUIRED'].includes(result.decision)||typeof result.reason!=='string'||
       result.spatialVerification!=='NOT_PERFORMED')throw Error('ЕГ върна невалидно предложение за ГИС.');
    suggestion={decision:result.decision,reason:result.reason,

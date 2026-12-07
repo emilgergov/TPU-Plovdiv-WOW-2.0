@@ -2,10 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
+import {gzipSync} from 'node:zlib';
 import {collectStageEvidence,verifyStageEvidence} from '../vt03/kt80/integration/kt95-stage-evidence-handoff.mjs';
 
 const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
 const tick=()=>new Promise(setImmediate);
+const caseId='11111111-1111-4111-8111-111111111111';
+const caseStatus=url=>url==='/kt134/case-status?caseId='+caseId;
+const caseVersion=()=>Response.json({caseId,revision:37});
+const proposal=()=>Response.json({decision:'REQUIRED',reason:'Предложение за ГИС проверка.',
+ spatialVerification:'NOT_PERFORMED'});
+
 const ids=Array.from({length:6},(_,index)=>'47295.66.'+(237+index));
 async function workbench(){
  const html=await read('vt03/kt80/KT83_VT02_P1_P6_VISUAL_TEST.html');
@@ -13,8 +20,8 @@ async function workbench(){
  const doc=window.document;
  if(doc.readyState==='loading')await new Promise(resolve=>doc.addEventListener('DOMContentLoaded',resolve,{once:true}));
  const $=id=>doc.getElementById(id);
- window.fetch=async()=>Response.json({decision:'REQUIRED',reason:'Предложение за ГИС проверка.',
-  spatialVerification:'NOT_PERFORMED'});
+ window.KT126Registry={current:()=>({case_id:caseId,revision:36})};
+ window.fetch=async url=>caseStatus(url)?caseVersion():proposal();
 
  window.KT80KT53={validate:()=>({ok:true,scope:$('kt80ScopeText').value,expertConfirmed:true})};
  window.KT80DashboardOpenStage=step=>doc.dispatchEvent(new window.CustomEvent('kt80:stage-open',{detail:{step}}));
@@ -41,7 +48,8 @@ async function workbench(){
 test('confirmed six-site scope opens GIS once, gates PDF1 on six verified results, and retains Stage 4/5 evidence',async t=>{
  const {window,doc,$,state,stage2}=await workbench();
  t.after(()=>window.close());
- state.intake={classification:{leading_candidates:[],mentioned_candidates:ids},evidence:[]};
+ state.intake={classification:{leading_candidates:[],mentioned_candidates:ids},
+  evidence:ids.flatMap(id=>[{id,role:'mentioned'},{id,role:'neighbour'}])};
  const cadastre=[];
  let pdfCalls=0;
  const geom={type:'Polygon',coordinates:[[[24.6,42.1],[24.61,42.1],[24.61,42.11],[24.6,42.1]]]};
@@ -117,15 +125,20 @@ test('actual classic entry shows elapsed EG activity, preserves the expert overr
  const {window,doc,$,state,stage2}=await workbench();
  t.after(()=>window.close());
  let deliver,called=false;
- window.fetch=(url,options)=>{
+ window.fetch=async(url,options)=>{
+  if(caseStatus(url))return caseVersion();
   called=true;
   assert.equal(url,'/kt126/author/scope-improve');
   assert.equal(options.credentials,'same-origin');
   assert.equal(doc.querySelector('.kt134-gate-activity').hidden,false);
   assert.deepEqual(JSON.parse(options.body).parcelIds,ids);
+  assert.equal(JSON.parse(options.body).caseId,caseId);
+  assert.equal(options.headers['X-KT126-Case'],caseId);
+  assert.equal(options.headers['X-KT126-Revision'],'37');
   return new Promise(resolve=>{deliver=resolve;});
  };
  stage2('Инвестиционно предложение',ids.join(', '));
+ await tick();
  assert.ok(called);
  assert.equal($('kt82GateConfirm').disabled,true);
  assert.match(doc.querySelector('.kt134-gate-activity').textContent,/ЕГ Авторът анализира предмета и обхвата/u);
@@ -142,7 +155,7 @@ test('actual classic entry shows elapsed EG activity, preserves the expert overr
  $('kt82GateConfirm').click();
  assert.equal(state.step,4);
  assert.equal(state.normativeGate.expertOverride,true);
- window.fetch=async()=>Response.json({}, {status:504});
+ window.fetch=async url=>caseStatus(url)?caseVersion():Response.json({}, {status:504});
  stage2('Инвестиционно предложение',ids.join(', '));
  await tick();
  assert.match($('kt82GateReason').textContent,/не върна отговор/u);
@@ -158,11 +171,44 @@ test('EG orientation returns only advisory reasons and never asserts spatial fin
  });
  const response=await worker.fetch(new Request('https://eg.invalid/scope-improve',{method:'POST',
   headers:{Authorization:'Bearer synthetic','Content-Type':'application/json'},
-  body:JSON.stringify({task:'kt134_spatial_orientation',subject:'Предмет',scope:'Обхват',parcelIds:ids})
+  body:JSON.stringify({task:'kt134_spatial_orientation',caseId,subject:'Предмет',scope:'Обхват',parcelIds:ids})
  }),{OPENAI_API_KEY:'synthetic',AI_AUTHOR_ACCESS_TOKEN:'synthetic'});
  assert.equal(response.status,200);
  const data=await response.json();
  assert.equal(data.spatialVerification,'NOT_PERFORMED');
  assert.equal(data.expertAcceptanceRequired,true);
  assert.doesNotMatch(JSON.stringify(data),/does not intersect/u);
+});
+
+test('EG retries a revision race only when the latest archived confirmation still matches',async t=>{
+ const {window,stage2,$}=await workbench();
+ t.after(()=>window.close());
+ const revisions=[];
+ const subject='Инвестиционно предложение',scope=ids.join(', ');
+ let savedScope=scope;
+ Object.assign(window,{Response,Blob,DecompressionStream});
+ window.fetch=async (url,options)=>{
+  if(caseStatus(url))return caseVersion();
+  if(url==='/kt126/registry/'+caseId){
+   const state={format:'KT126-1',values:{kt80ParcelInput:ids.join('; ')},
+    state:{subjectConfirmed:{text:subject,scope:savedScope,scopeConfirmed:true,expertConfirmed:true}}};
+   return Response.json({record:{case_id:caseId,revision:38},
+    state:{format:'KT126-GZIP-1',payload:gzipSync(JSON.stringify(state)).toString('base64')}});
+  }
+  assert.equal(JSON.parse(options.body).caseId,options.headers['X-KT126-Case']);
+  revisions.push(options.headers['X-KT126-Revision']);
+  return revisions.at(-1)==='37'?Response.json({
+   error:'Преписката е променена по време на анализа. Закъснелият резултат не се прилага.'
+  },{status:409}):proposal();
+ };
+ stage2(subject,scope);
+ while($('kt82GateConfirm').disabled)await tick();
+ assert.deepEqual(revisions,['37','38']);
+ assert.match($('kt82GateProposal').textContent,/ЕГ предлага/u);
+ revisions.length=0;savedScope='Различен обхват от по-нова редакция';
+ stage2(subject,scope);
+ while($('kt82GateConfirm').disabled)await tick();
+ assert.deepEqual(revisions,['37']);
+ assert.match($('kt82GateReason').textContent,/Преписката е променена/u);
+ assert.equal($('kt82GateConfirm').disabled,false);
 });

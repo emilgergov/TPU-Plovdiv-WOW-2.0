@@ -135,12 +135,16 @@ function handoffConfirmedParcels({atGate=false}={}){
  };
  const leading=(state.intake?.classification?.leading_candidates||[]).flatMap(accepted);
  const leadingSet=new Set(leading);
- const excluded=new Set((state.intake?.evidence||[]).filter(entry=>
+ const evidence=state.intake?.evidence||[];
+ const mentioned=new Set(evidence.filter(entry=>entry.role==='mentioned').flatMap(entry=>accepted(entry.id)));
+ const excluded=new Set(evidence.filter(entry=>
   entry.role==='neighbour'||entry.role==='former').flatMap(entry=>accepted(entry.id)));
  const parcelPattern=/(?<![\d.])\d{5}(?:[ \t]*\.[ \t]*\d+){2,4}(?!\d|\s*\.\s*\d)/gu;
  const candidates=[confirmed.text,confirmed.scope].flatMap(value=>
   (String(value??'').normalize('NFKC').match(parcelPattern)||[]).flatMap(accepted))
-  .filter(id=>leadingSet.has(id)||!excluded.has(id));
+   // A confirmed site may also appear in a different site's neighbour list.
+  // Exclude only IDs with exclusively negative archival roles.
+  .filter(id=>leadingSet.has(id)||mentioned.has(id)||!excluded.has(id));
  const current=accepted(input.value);
  const fromIntake=current.length>0&&current.length===leadingSet.size&&current.every(id=>leadingSet.has(id));
  // A manually edited or ambiguous field is left for the existing expert review.

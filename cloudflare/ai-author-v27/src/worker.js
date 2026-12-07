@@ -186,7 +186,9 @@ const spatialOrientationReasons={
 };
 
 async function handleKt134SpatialOrientation(input,env,signal){
- if(Object.keys(input).some(key=>!['task','subject','scope','parcelIds'].includes(key))||
+ if(Object.keys(input).some(key=>!['task','caseId','subject','scope','parcelIds'].includes(key))||
+    typeof input.caseId!=='string'||input.caseId!==input.caseId.trim()||
+    !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(input.caseId)||
     typeof input.subject!=='string'||!input.subject.trim()||
     typeof input.scope!=='string'||!input.scope.trim()||
     !Array.isArray(input.parcelIds)||input.parcelIds.some(id=>typeof id!=='string'||!/^\d{5}\.\d+\.\d+$/.test(id)))
