@@ -19,7 +19,7 @@ export function checkExpertDecision(input){
  if(d?.explicitOverride!==true)errors.push("EXPLICIT_EXPERT_AUTHORITY_REQUIRED");
  if(trim(input?.caseId).length<2||trim(input?.caseId).length>200||!trim(input?.subject)||!trim(input?.scope))
   errors.push("EXPERT_CASE_IDENTITY_INVALID");
- if(!Array.isArray(input?.parcelIds)||input.parcelIds.length>100)errors.push("EXPERT_PARCELS_INVALID");
+ if(!Array.isArray(input?.parcelIds))errors.push("EXPERT_PARCELS_INVALID");
  return errors;
 }
 export function normalizeExpertDecision(input){

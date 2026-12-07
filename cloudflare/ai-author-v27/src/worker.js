@@ -1,3 +1,4 @@
+import {decodeFramedJson,EG_STAGE_FRAME_CONTENT_TYPE} from '../../../kt134-auto/kt134-json-frames.mjs';
 import {originalReviewTypes,originalTextMediaTypes,ORIGINAL_TEXT_PART_BYTES} from '../../../kt134-auto/kt134-original-dossier-review.mjs';
 import {getLegalContext} from "./legal-v11-loader.mjs";
 import {createKt134Stage1LeadingHandler} from "./kt134-stage1-leading.mjs";
@@ -23,7 +24,7 @@ function validate(input) {
   if(!allowed.has(input.mode)) return null;
   if(!input.facts || typeof input.facts !== "object" || Array.isArray(input.facts)) return null;
   const f=input.facts;
-  const parcelIds=Array.isArray(f.parcelIds)?f.parcelIds.filter(x=>typeof x==="string").slice(0,40).map(x=>x.slice(0,45)):[];
+  const parcelIds=Array.isArray(f.parcelIds)?f.parcelIds.filter(x=>typeof x==="string").map(x=>x.slice(0,45)):[];
   if(!parcelIds.length || !text(f.subject,1000)) return null;
   return {mode:input.mode, facts:{
     subject:text(f.subject,1000), parcelIds, location:text(f.location,500),
@@ -262,7 +263,11 @@ const KT100_VERIFIED_PROVISIONS=Object.freeze([
 ]);
 
 const MAX_STAGE_JSON_BYTES=1_000_000;
-async function readStageJson(request){
+async function readStageJson(request,acceptFramed){
+ if(request.headers.get('Content-Type')===EG_STAGE_FRAME_CONTENT_TYPE){
+  const result=await decodeFramedJson(request);
+  return acceptFramed(result.payload)?result:null;
+ }
  if(Number(request.headers.get("content-length")||0)>MAX_STAGE_JSON_BYTES)return null;
  const reader=request.body?.getReader();
  if(!reader)throw new Error("Missing JSON body");
@@ -295,7 +300,7 @@ async function handleStage4Proposal(request,env){
  const MAX_STAGE4_BYTES=100000;
  let payload,payloadBytes;
  try{
-  const result=await readStageJson(request);
+  const result=await readStageJson(request,input=>input?.task==="draft_normative_proposal"&&input.kt134AutomaticInterim===true);
   if(!result)return reply({error:"Payload too large"},413);
   ({payload,bytes:payloadBytes}=result);
  }catch{return reply({error:"Invalid JSON"},400)}
@@ -323,10 +328,9 @@ async function handleStage4Proposal(request,env){
     !isStr(payload.caseId,200)||!isStr(payload.requestId,100)||
     !(typeof payload.evidenceRevision==="string"||typeof payload.evidenceRevision==="number")||
     !isStr(payload.subject,1500)||!isStr(payload.scope,4000)||
-    !Array.isArray(payload.evidence)||(payload.kt134AutomaticInterim!==true&&payload.evidence.length>160)||
-    !Array.isArray(payload.parcelIds)||(payload.kt134AutomaticInterim!==true&&payload.parcelIds.length>100)||
+    !Array.isArray(payload.evidence)||
+    !Array.isArray(payload.parcelIds)||
     !payload.archive||!Array.isArray(payload.archive.verifiedReferences)||
-    payload.archive.verifiedReferences.length>40||
     payload.constraints?.expertApprovalRequired!==true||
     payload.constraints?.neverIssueAct!==true)
   return reply({error:"Invalid Stage 4 case evidence contract"},400);
@@ -426,7 +430,7 @@ async function handleStage4Proposal(request,env){
    KT100_VERIFIED_PROVISIONS:[],
   archiveExcerptProvenanceConfirmed:payload.archive.sha256===KT100_ARCHIVE_SHA,
   archiveCheckedArticleHashes:payload.archive.sha256===KT100_ARCHIVE_SHA?archiveCheckedArticleHashes:{},
-  caseDocuments:{archiveName:text(detail.archiveName,180),files:Array.isArray(detail.documents)?detail.documents.slice(0,80):[],
+  caseDocuments:{archiveName:text(detail.archiveName,180),files:Array.isArray(detail.documents)?detail.documents:[],
    sourceTexts,sourceTextCount:Number(detail.sourceTextCount)||0,
    sourceTextTruncated:detail.sourceTextTruncated===true,
    records:documentRecords,subjectCandidates:Array.isArray(detail.subjectCandidates)?detail.subjectCandidates.slice(0,12):[],
@@ -1081,7 +1085,7 @@ async function handleExpertDecision(request,env){
    typeof input.reviewedText==="string"&&input.reviewedText.length>=120&&input.reviewedText.length<=18000&&
    typeof input.expert==="string"&&input.expert.trim().length>=2&&input.expert.trim().length<=120&&
    KT109_ROUTE_BY_ID.has(Number(input.panelId))&&
-   Array.isArray(input.parcelIds)&&input.parcelIds.length<=100);
+   Array.isArray(input.parcelIds));
   if(!valid)return reply({error:"REVIEWED_EXPERT_CHOICE_INVALID"},422);
   // Qualification is an AI assistance record, not a veto on an explicit
   // expert direction. Never claim it is valid when it cannot be verified.
@@ -1270,7 +1274,7 @@ async function handleStage5Document(request,env){
  if(!tokens.some(t=>request.headers.get("Authorization")==="Bearer "+t))return reply({error:"Unauthorized"},401);
  let input;
  try{
-  const result=await readStageJson(request);
+  const result=await readStageJson(request,input=>input?.task==="draft_stage5_document"&&input.automaticReviewerIntermediate===true);
   if(!result)return reply({error:"Payload too large"},413);
   const {payload,bytes:size}=result;
   input=payload;
@@ -1613,7 +1617,7 @@ async function handleStage5Document(request,env){
  expertConfirmedQualification:independentExpert||reviewedExpertChoice?null:(input.qualificationRecord||null),
  independentExpertDecision:independentExpert,
  expertConfirmedReviewedChoice:reviewedExpertChoice||null,
- parcelIds:Array.isArray(input.parcelIds)?input.parcelIds.slice(0,80):[],
+ parcelIds:Array.isArray(input.parcelIds)?input.parcelIds:[],
  warnings:[...(Array.isArray(input.warnings)?input.warnings.slice(0,12):[]),
   ...(reviewedExpertChoice?.warnings||[])].slice(0,16)});
  const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",signal:controller.signal,

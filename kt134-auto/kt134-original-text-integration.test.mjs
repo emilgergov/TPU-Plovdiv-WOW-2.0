@@ -276,3 +276,41 @@ test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 M
   assert.deepEqual(out[1].caseContext.originalReviews[0][role][0].coverage,receipt);
  }
 });
+
+test('authenticated EG terminal frames carry data above 1 MB without relaxing ordinary requests',async t=>{
+ const {encodeFramedJson,decodeFramedJson,EG_STAGE_FRAME_CONTENT_TYPE}=await import('./kt134-json-frames.mjs');
+ const provider=t.mock.method(globalThis,'fetch',async()=>assert.fail('provider called on malformed stage request'));
+ const terminal={task:'draft_normative_proposal',kt134AutomaticInterim:true,caseId,
+  completeCaseEvidence:{originalReviews:[{author:[{findings:'А😀'.repeat(200000)}]}]}};
+ const encoded=encoder.encode(JSON.stringify(terminal));
+ assert.ok(encoded.length>1_000_000);
+ const frames=await encodeFramedJson(encoded);
+ const make=(body,type,authorization='Bearer synthetic')=>new Request(base+'/stage4-proposal',{
+  method:'POST',headers:{Authorization:authorization,'Content-Type':type},body
+ });
+ assert.deepEqual((await decodeFramedJson(make(frames,EG_STAGE_FRAME_CONTENT_TYPE))).payload,terminal);
+ assert.equal((await author.fetch(make(frames,EG_STAGE_FRAME_CONTENT_TYPE,'Bearer invalid'),env)).status,401);
+ // Valid frames reach the normal contract check, which rejects this request's missing evidence keys.
+ assert.equal((await author.fetch(make(frames,EG_STAGE_FRAME_CONTENT_TYPE),env)).status,400);
+ assert.equal((await author.fetch(make(encoded,'application/json'),env)).status,413);
+ assert.equal((await author.fetch(make(frames.slice(0,frames.size-1),EG_STAGE_FRAME_CONTENT_TYPE),env)).status,400);
+ assert.equal(provider.mock.callCount(),0);
+});
+
+test('classic Stage4 count does not reject legal hints or parcels before archive verification',async t=>{
+ const provider=t.mock.method(globalThis,'fetch',async()=>assert.fail('provider called with unverifiable archive'));
+ const payload={
+  task:'draft_normative_proposal',documentType:'PROJECT_NOT_ACT',caseId,requestId:'synthetic-many',
+  evidenceRevision:5,subject:'Предмет',scope:'Обхват',
+  evidence:[],parcelIds:Array.from({length:121},(_,i)=>'12345.1.'+i),
+  archive:{sha256:'invalid',verifiedReferences:Array.from({length:51},(_,i)=>({id:'ref-'+i}))},
+  constraints:{expertApprovalRequired:true,neverIssueAct:true}
+ };
+ const result=await author.fetch(new Request(base+'/stage4-proposal',{
+  method:'POST',headers:{Authorization:'Bearer synthetic','Content-Type':'application/json'},
+  body:JSON.stringify(payload)
+ }),env);
+ assert.equal(result.status,503);
+ assert.deepEqual((await result.json()).qualityIssues,['ARCHIVE_FULL_TEXT_UNAVAILABLE']);
+ assert.equal(provider.mock.callCount(),0);
+});

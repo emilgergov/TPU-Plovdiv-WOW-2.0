@@ -4,7 +4,7 @@
  * Required server contract: POST /stage4-proposal -> echoed caseId,
  * evidenceRevision, requestId and draft. No response identity -> no accepted draft.
  * Distinct experts' credentials never travel inside the case evidence payload. */
-import {classicEvidenceSources,reviewClassicEvidence} from './kt134-classic-evidence-waves.mjs';
+import {CLASSIC_EG_REQUEST_BYTES,classicEvidenceSources,prepareClassicStage4,reviewClassicEvidence} from './kt134-classic-evidence-waves.mjs';
 import {collectStageEvidence,verifyStageEvidence} from './kt95-stage-evidence-handoff.mjs';
 import {VERIFIED_ARTICLES,LOCKED_ARCHIVE,LOCKED_ARCHIVE_SHA256} from './v11-trusted-source-registry.mjs';
 
@@ -93,93 +93,37 @@ function boot(){
  // KT99: transport extracted case material, not a mere document count.
  // Source text is untrusted dossier evidence; NEVER promote it to an approved finding.
  // Payload is bounded for the protected Worker; preserve source identity and mark truncation.
- const compact=(x,max=1300)=>str(x).slice(0,max);
- const serializable=(x,max=5000)=>{try{return JSON.stringify(x).slice(0,max)}catch(_){return ''}};
+ const serializable=x=>{try{return JSON.stringify(x)||''}catch(_){return ''}};
  function stageEvidenceDetail(w,h){
   const intake=w.intake||{},documents=Array.isArray(intake.document_texts)?intake.document_texts:[];
   const dossier=Array.isArray(intake.dossier_documents)?intake.dossier_documents:[];
   const pages=Array.isArray(intake.page_text_index)?intake.page_text_index:[];
   const files=Array.isArray(intake.files)?intake.files:[];
-  const budgets={documents:49000,pageText:15000};
-  let remaining=budgets.documents;
-  const sourceTexts=documents.slice(0,60).map(d=>{
-   const source=compact(d?.source,200);
-   const raw=str(d?.text),length=Math.min(remaining,16000,raw.length);
-   const excerpt=raw.slice(0,length);
-   remaining-=length;
-   return {source,text:excerpt,totalChars:raw.length,truncated:length<raw.length,
-    status:'SOURCE_TEXT_NOT_EXPERT_VERIFIED'};
-  }).filter(d=>d.source&&d.text);
+  const sourceTexts=documents.map(d=>({
+   source:d?.source,text:d?.text,totalChars:typeof d?.text==='string'?d.text.length:0,
+   truncated:d?.truncated===true,status:'SOURCE_TEXT_NOT_EXPERT_VERIFIED'
+  })).filter(d=>d.source&&d.text);
   return {
-   archiveName:compact(intake.archive_name,180),
-   documents:files.slice(0,80).map(d=>({file:compact(d?.name||d?.file||d?.source,180),
-    status:compact(d?.status||d?.state||d?.readStatus,150)})),
-   documentRecords:dossier.slice(0,35).map(d=>({file:compact(d.file,180),
-    type:compact(d.type,50),readable:d.readable===true,
-    facts:Array.isArray(d.facts)?d.facts.slice(0,12).map(f=>({
-     key:compact(f.key,80),value:compact(f.value,500),source:compact(f.source,180),
-     verified:false})):[],
-    references:Array.isArray(d.references)?d.references.slice(0,12):[]})),
-   sourceTexts,
-   pageTexts:pages.slice(0,50).map(p=>({file:compact(p.file,180),page:p.page,
-    text:compact(p.text,300),verified:false})),
+   archiveName:str(intake.archive_name),
+   documents:files.map(d=>({file:d?.name||d?.file||d?.source,status:d?.status||d?.state||d?.readStatus})),
+   documentRecords:dossier,pageTexts:pages,sourceTexts,
    sourceTextCount:documents.length,
    sourceTextTruncated:sourceTexts.some(d=>d.truncated)||documents.length>sourceTexts.length,
-   dossierEvidence:Array.isArray(intake.evidence)?intake.evidence.slice(0,50):[],
-   subjectCandidates:Array.isArray(intake.subject_candidates)?intake.subject_candidates.slice(0,12).map(s=>({
-    source:compact(s.source,180),title:compact(s.title,500),
-    sections:Array.isArray(s.sections)?s.sections.slice(0,15).map(t=>({
-     key:compact(t.key,50),text:compact(t.text,1200),source:compact(t.source,180),
-     reviewRequired:true})):[]})):[],
+   dossierEvidence:Array.isArray(intake.evidence)?intake.evidence:[],
+   subjectCandidates:Array.isArray(intake.subject_candidates)?intake.subject_candidates:[],
    semanticReview:intake.semantic_review||null,
    gis:{
     parcelIds:[...h.parcelIds],
     sourceSummary:h.observations.filter(x=>/parcel|spatial|pdf/i.test(x.factId)),
-    piMaster:serializable(window.KT80PIMaster?.getResult?.(),4500),
-    spatial:serializable(window.KT83NormativeBridge?.getEvidence?.(),5500),
-    stage3:serializable(window.KT80Stage3?.getResult?.(),4500),
-    areaContext:serializable(window.KT81ContextScreen?.getResult?.(),2600)
+    piMaster:serializable(window.KT80PIMaster?.getResult?.()),
+    spatial:serializable(window.KT83NormativeBridge?.getEvidence?.()),
+    stage3:serializable(window.KT80Stage3?.getResult?.()),
+    areaContext:serializable(window.KT81ContextScreen?.getResult?.())
    }
   };
  }
 
- // KT102: measure UTF-8 bytes rather than JS characters. Cyrillic is multi-byte.
- // Keep all legal/factual identities and the source list; reduce redundant excerpts first.
  const stageBytes=x=>new TextEncoder().encode(JSON.stringify(x)).length;
- function fitStage4Request(req){
-  const d=req.completeCaseEvidence;
-  const cap=85000;
-  let bytes=stageBytes(req),passes=0;
-  if(bytes<=cap)return {payload:JSON.stringify(req),bytes,reduced:false};
-  while(bytes>cap&&passes++<24){
-   let changed=false;
-   if(d.pageTexts?.length){d.pageTexts=d.pageTexts.slice(0,Math.floor(d.pageTexts.length/2));changed=true;}
-   else if(d.sourceTexts?.some(x=>x.text.length>500)){
-    const items=[...d.sourceTexts].sort((a,b)=>b.text.length-a.text.length);
-    const largest=items[0];const take=Math.max(500,Math.floor(largest.text.length/2));
-    largest.text=largest.text.slice(0,take);largest.truncated=true;
-    d.sourceTextTruncated=true;changed=true;
-   }else if(d.subjectCandidates?.length>3){
-    d.subjectCandidates=d.subjectCandidates.slice(0,Math.ceil(d.subjectCandidates.length/2));changed=true;
-   }else if(d.dossierEvidence?.length>5){
-    d.dossierEvidence=d.dossierEvidence.slice(0,Math.ceil(d.dossierEvidence.length/2));changed=true;
-   }else if(d.documentRecords?.some(x=>x.facts?.length>2)){
-    for(const rec of d.documentRecords)if(rec.facts?.length>2)rec.facts=rec.facts.slice(0,Math.ceil(rec.facts.length/2));
-    changed=true;
-   }else if(d.semanticReview){
-    d.semanticReview=null;changed=true;
-   }else if(d.gis?.piMaster?.length>300){
-    d.gis.piMaster=d.gis.piMaster.slice(0,Math.floor(d.gis.piMaster.length/2));changed=true;
-   }else if(d.gis?.spatial?.length>300){
-    d.gis.spatial=d.gis.spatial.slice(0,Math.floor(d.gis.spatial.length/2));changed=true;
-   }else if(d.gis?.stage3?.length>300){
-    d.gis.stage3=d.gis.stage3.slice(0,Math.floor(d.gis.stage3.length/2));changed=true;
-   }
-   if(!changed)break;
-   bytes=stageBytes(req);
-  }
-  return {payload:bytes<=cap?JSON.stringify(req):null,bytes,reduced:true};
- }
  let serial=0,pendingSignature='',finishedSignature='',lastResult=null;
  const clear=()=>{
   serial++;pendingSignature='';finishedSignature='';lastResult=null;password.value='';
@@ -231,11 +175,17 @@ function boot(){
   };
   const activityTicket=window.KT80Busy?.start?.('ЕГ Автор → независим рецензент · Изготвяне и проверка на предложението…');
   try{
-   const docs=classicEvidenceSources(w.intake,h.observations);
+   const docs=classicEvidenceSources(w.intake,h.observations,{
+    piMaster:window.KT80PIMaster?.getResult?.(),spatial:window.KT83NormativeBridge?.getEvidence?.(),
+    stage3:window.KT80Stage3?.getResult?.(),areaContext:window.KT81ContextScreen?.getResult?.()
+   });
+   let reviews;
    if(docs.length&&(request.completeCaseEvidence.sourceTextTruncated||
-      stageBytes(request)>85000||stageBytes(docs)>85000)){
+      stageBytes(request)>CLASSIC_EG_REQUEST_BYTES||stageBytes(docs)>CLASSIC_EG_REQUEST_BYTES||
+      request.completeCaseEvidence.sourceTexts.length>60||
+      request.completeCaseEvidence.sourceTexts.some(d=>d.text.length>16000))){
     let passwordForWave=firstPassword;
-    request.completeCaseEvidence.originalReviews=await reviewClassicEvidence({
+    reviews=await reviewClassicEvidence({
      documents:docs,
      caseContext:{caseId:request.caseId,evidenceRevision:request.evidenceRevision},
      current:()=>ticket===serial&&pendingSignature===caseIdentity().signature,
@@ -248,12 +198,13 @@ function boot(){
     });
     firstPassword=null;
    }
-   const prepared=fitStage4Request(request);
-   if(!prepared.payload){
-    status.textContent='Доказателственият пакет е твърде голям и не може да бъде изпратен безопасно. Размер: '+prepared.bytes+' байта.';
+   const prepared=prepareClassicStage4(request,reviews);
+   const size=stageBytes(prepared);
+   if(size>CLASSIC_EG_REQUEST_BYTES){
+    status.textContent='Крайният пакет надхвърля техническия капацитет на заявката. Размер: '+size+' байта.';
     return;
    }
-   const response=await window.KT80EGSession.request(ENDPOINT,prepared.payload,firstPassword);
+   const response=await window.KT80EGSession.request(ENDPOINT,JSON.stringify(prepared),firstPassword);
    const data=await response.json().catch(()=>({}));
    if(ticket!==serial||pendingSignature!==caseIdentity().signature)return;
    if(response.status===401||response.status===403){status.textContent='Достъпът до EG Автора е отказан. Паролата за тази сесия е изчистена.';return;}

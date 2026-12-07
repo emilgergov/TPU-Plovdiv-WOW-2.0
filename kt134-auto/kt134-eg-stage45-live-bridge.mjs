@@ -1,3 +1,4 @@
+import {encodeFramedJson,EG_STAGE_FRAME_CONTENT_TYPE} from './kt134-json-frames.mjs';
 /**
  * KT134 real EG endpoint bridge for one protected automatic case.
  * Uses EXISTING /stage4-proposal and /stage5-document endpoints in the
@@ -37,9 +38,14 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
  const base=workerBase.replace(/\/$/u,'');
  let active=null;
  const post=async(path,body)=>{
+   const json=JSON.stringify(body);
+   const bytes=new TextEncoder().encode(json);
+   const framed=bytes.length>1_000_000&&
+     (body.kt134AutomaticInterim===true||body.automaticReviewerIntermediate===true);
    const response=await fetchImpl(base+path,{
-     method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},
-     body:JSON.stringify(body)
+     method:'POST',headers:{Authorization:'Bearer '+accessToken,
+      'Content-Type':framed?EG_STAGE_FRAME_CONTENT_TYPE:'application/json'},
+     body:framed?await encodeFramedJson(bytes):json
    });
    const data=await response.json().catch(()=>({}));
    if(!response.ok){
