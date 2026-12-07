@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createKt134NativeAutomaticHandler} from './kt134-native-automatic-route.mjs';
+import {kt134SaveFinishedWord} from './kt134-word-registry-bridge.mjs';
 const base='https://tpu-plovdiv-kt134-test.emilgergov.workers.dev';
 const caseId='11111111-1111-4111-8111-111111111111';
 const cookie='__Host-wow-local=test-session-cookie';
@@ -23,9 +24,8 @@ const req=(payload={caseId},origin=base,authed=true)=>new Request(base+'/kt134/a
 const docx=Uint8Array.from({length:180},(_,i)=>[80,75,3,4][i]??i%256);
 const artifactPath='/kt126/registry/'+caseId+'/artifacts';
 function handler({state=nativeData,nativeStatus=200,egCalls=[],rpcProof=null,
- artifacts=new Map(),corruptReadback=false}={}){
- return createKt134NativeAutomaticHandler({
-  nativeFetch:async request=>{
+ artifacts=new Map(),corruptReadback=false,native={}}={}){
+ const nativeFetch=async request=>{
    const path=new URL(request.url).pathname;
    if(path===artifactPath&&request.method==='POST'){
     assert.equal(request.headers.get('Cookie'),cookie);
@@ -47,7 +47,10 @@ function handler({state=nativeData,nativeStatus=200,egCalls=[],rpcProof=null,
    assert.equal(new URL(request.url).pathname,'/kt126/registry/'+caseId);
    return new Response(nativeStatus===200?JSON.stringify(state):'Permission denied',{
     status:nativeStatus,headers:nativeStatus===200?{'content-type':'application/json'}:{}});
-  },
+ };
+ native.fetch=nativeFetch;
+ return createKt134NativeAutomaticHandler({
+  nativeFetch,
   nativeRpc:{getCaseContext:async ({cookie:current,caseId:id,action})=>{
    assert.equal(current,cookie);
    assert.equal(id,caseId);
@@ -104,7 +107,7 @@ test('automatic projects get successive registry versions and exact downloadable
  const run=handler({artifacts});
  for(const version of [1,2]){
   const response=await run(req());
-  assert.equal(response.status,200);
+  assert.equal(response.status,200,await response.clone().text());
   const {artifact}=await response.json();
   assert.equal(artifact.documentVersion,version);
   assert.equal(artifact.downloadPath,artifactPath+'/'+artifact.artifactId);
@@ -121,7 +124,7 @@ test('same native ACL and original case produce strictly verified E2–E5 milest
  const streamed=new Request(base+'/kt134/automatic/draft-events',{
   method:'POST',headers:original.headers,body:JSON.stringify({caseId})});
  const response=await handler({egCalls:calls})(streamed);
- assert.equal(response.status,200);
+ assert.equal(response.status,200,await response.clone().text());
  assert.match(response.headers.get('content-type'),/application\/x-ndjson/);
  const events=(await response.text()).trim().split('\n').map(x=>JSON.parse(x));
  assert.deepEqual(events.filter(e=>e.type==='progress').map(e=>e.percent),
@@ -136,6 +139,27 @@ test('same native ACL and original case produce strictly verified E2–E5 milest
  assert.equal(events.at(-1).data.expertApproved,false);
  assert.equal(events.at(-1).data.finalDecision,null);
  assert.equal(calls.length,2);
+});
+test('streamed draft registers only after a fresh signed request and rejects modified bytes',async()=>{
+ const artifacts=new Map(),native={};
+ const run=handler({artifacts,native});
+ const stream=await run(new Request(base+'/kt134/automatic/draft-events',{
+  method:'POST',headers:req().headers,body:JSON.stringify({caseId})
+ }));
+ const {data}=JSON.parse((await stream.text()).trim().split('\n').at(-1));
+ assert.equal(artifacts.size,0);
+ const save=body=>kt134SaveFinishedWord(new Request(base+'/kt134/automatic/save-word',{
+  method:'POST',headers:req().headers,body:JSON.stringify(body)
+ }),{KT134_EG_ACCESS_TOKEN:'server-only-testing-token'},native.fetch);
+ const payload={caseId,revision:Number(data.revision),docxBase64:data.docxBase64,receipt:data.wordSaveReceipt};
+ const tampered=await save({...payload,docxBase64:'A'+payload.docxBase64.slice(1)});
+ assert.equal(tampered.status,422);
+ assert.equal(artifacts.size,0);
+ const response=await save(payload);
+ assert.equal(response.status,200,await response.clone().text());
+ const {artifact}=await response.json();
+ assert.equal(artifact.documentVersion,1);
+ assert.deepEqual(artifacts.get(artifact.artifactId),docx);
 });
 test('progress stream fails closed on bad origin with no EG calls',async()=>{
  const calls=[];
@@ -328,7 +352,7 @@ test('missing protected zone overlay verification never claims spatial intersect
      verified_zone_intersections:undefined,geojson:{features:[{geometry:{type:'Polygon'}}]}}]
   }}};
  const response=await handler({state,egCalls:calls})(req());
- assert.equal(response.status,200);
+ assert.equal(response.status,200,await response.clone().text());
  assert.equal(calls[0].input.completeCaseEvidence.gis.analysisMode,'contextual_unverified');
  assert.deepEqual(calls[0].input.completeCaseEvidence.gis.protectedZones,[]);
 });

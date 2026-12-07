@@ -92,6 +92,9 @@ jobs:
           const facade='kt133-tpu-plovdiv-kt125-local-auth';
           const changedGatewayHtml=[];
           const missingGatewayHtml=[];
+          const changedGatewayStyles=[];
+          const styles=text=>[...text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)]
+            .map(match=>match[1]).join('\n');
           const wordAndReaderChecks={};
           for(const worker of [...releaseOrder,facade]){
             const result=await get(root+worker+'/deployments');
@@ -126,7 +129,12 @@ jobs:
                   missingGatewayHtml.push(name);
                   continue;
                 }
-                if(sha256(local)!==module.sha256)changedGatewayHtml.push(name);
+                if(sha256(local)!==module.sha256){
+                  changedGatewayHtml.push(name);
+                  const liveHtml=deployed.modules.find(item=>item.name===module.name);
+                  if(styles(local.toString())!==styles(Buffer.from(liveHtml.content_base64,'base64').toString()))
+                    changedGatewayStyles.push(name);
+                }
               }
             }
           }
@@ -148,16 +156,16 @@ jobs:
           writeFileSync(process.env.RUNNER_TEMP+'/KT134_RELEASE_BASELINE.json',JSON.stringify({
             commit:process.env.GITHUB_SHA,metadataOnly:true,releaseOrder,
             rollbackOrder:[...releaseOrder].reverse(),stable,gatewayServices,bindingMismatches,
-            liveInventory,wordAndReaderChecks,changedGatewayHtml,missingGatewayHtml,
+            liveInventory,wordAndReaderChecks,changedGatewayHtml,changedGatewayStyles,missingGatewayHtml,
             kt125:{baseVersion:versions[0].version_id,
               storageCandidateSha256:sha256(candidate),recoveryCandidateSha256:sha256(recovery),
               recoveryRequiredAfterMultipartWrites:true}
           },null,2)+'\n');
           for(const [worker,versions] of Object.entries(liveInventory))
             console.log(worker+' '+versions.map(({id,modules})=>id+' ('+modules.length+' modules)').join(', '));
-          console.log('Live Word and reader contracts: '+JSON.stringify(wordAndReaderChecks));
+          console.log('::notice::Live Word and reader contracts: '+JSON.stringify(wordAndReaderChecks));
           if(changedGatewayHtml.length||missingGatewayHtml.length)
-            console.log('::warning::Review live gateway HTML before rollout: '+JSON.stringify({changedGatewayHtml,missingGatewayHtml}));
+            console.log('::warning::Review live gateway HTML before rollout: '+JSON.stringify({changedGatewayHtml,changedGatewayStyles,missingGatewayHtml}));
           if(bindingMismatches.length){
             console.log('::warning::Active gateway bindings to reconcile before rollout: '+bindingMismatches.join(', '));
           }
