@@ -35,6 +35,7 @@ jobs:
           node KT134/integration/KT134_E1_E5_ROUTE_COORDINATOR.test.cjs
           node KT134/integration/KT134_NO_GIS_ROUTE.test.cjs
           node KT134/integration/KT134_SPATIAL_GATE_CONSISTENCY.test.cjs
+          node cloudflare/ai-author-v27/test/kt105-legal-corpus.mjs
           node cloudflare/ai-author-v27/test/stage4-size-regression.mjs
           node cloudflare/ai-author-v27/test/stage4-entry-regression.mjs
       - name: Verify isolated D1 schema against real SQLite constraints

@@ -33,7 +33,7 @@ function validate(input) {
     evidenceNotes:text(f.evidenceNotes,1500), registration:text(f.registration,150),
     dossierExcerpts:Array.isArray(f.dossierExcerpts)?f.dossierExcerpts.slice(0,25).map(d=>({file:text(d.file,180),excerpt:text(d.excerpt,1400)})):[],
     dossierDocuments:Array.isArray(f.dossierDocuments)?f.dossierDocuments.slice(0,18).map(d=>({file:text(d.file,180),type:text(d.type,80),references:Array.isArray(d.references)?d.references.slice(0,5).map(x=>text(x,220)):[]})):[],
-    legalSources:Array.isArray(f.legalSources)?f.legalSources.slice(0,12).map(d=>({title:text(d.title,180),source:text(d.source,200),id:text(d.id,80),article:text(d.article,100),verifiedScope:text(d.verifiedScope,500),page:text(d.page,80),revisionVerified:d.revisionVerified===true,projectRevisionAccepted:d.projectRevisionAccepted===true})).filter(d=>d.title&&d.source&&d.article&&d.verifiedScope&&(d.revisionVerified||d.projectRevisionAccepted)):[]
+    legalSources:Array.isArray(f.legalSources)?f.legalSources.map(d=>({title:text(d.title,180),source:text(d.source,200),id:text(d.id,80),article:text(d.article,100),verifiedScope:text(d.verifiedScope,500),page:text(d.page,80),revisionVerified:d.revisionVerified===true,projectRevisionAccepted:d.projectRevisionAccepted===true})).filter(d=>d.title&&d.source&&d.article&&d.verifiedScope&&(d.revisionVerified||d.projectRevisionAccepted)):[]
   }};
 }
 async function handleAuthor(request,env) {
@@ -1032,8 +1032,11 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
     // Server-read normative MASTER excerpts accompany the signed reviewer
     // intermediate handoff so Stage5 evaluates the SAME legal source set.
     // These excerpts establish text/provenance, never legal applicability.
-    verifiedLegalExcerpts:verifiedLegalCorpus.legalProvisions.slice(0,10)
-      .map(x=>JSON.stringify(x).slice(0,3200)),
+    verifiedLegalExcerpts:verifiedLegalCorpus.legalProvisions
+      .map(({fullLegalText,...reference})=>JSON.stringify({
+       ...reference,legalExcerpt:fullLegalText.slice(0,3200),
+       excerptOnly:fullLegalText.length>3200
+      })),
     legalDisposition:deriveKt134LegalDisposition({
       qualification:lockedQualification,qualificationValidated:qualificationValidation?.ok===true,
       reviewerPanelId:reviewerSelectedPanel,procedureCompleted:false
