@@ -93,14 +93,31 @@ jobs:
             stable[worker]=allocation;
           }
           assert.deepEqual(stable['tpu-plovdiv-kt125-local-auth'].filter(v=>v.percentage>0),versions);
+          const gateway=await get(root+'tpu-plovdiv-kt134-test/settings');
+          const gatewayServices=(gateway.bindings||[]).filter(binding=>binding.type==='service')
+            .map(({name,service,entrypoint})=>({name,service,...(entrypoint?{entrypoint}:{})}));
+          const expectedServices={
+            KT125_NATIVE:'tpu-plovdiv-kt125-local-auth',
+            KT125_IDENTITY_RPC:'tpu-plovdiv-kt125-local-auth',
+            KT134_EG_NATIVE:'tpu-plovdiv-kt134-eg-test',
+            KT133_CLASSIC:'kt133-tpu-plovdiv-kt125-local-auth'
+          };
+          const bindingMismatches=Object.entries(expectedServices)
+            .filter(([name,service])=>!gatewayServices.some(row=>row.name===name&&row.service===service))
+            .map(([name])=>name);
+          if(!gatewayServices.some(row=>row.name==='KT125_IDENTITY_RPC'&&row.entrypoint==='LocalAuthService'))
+            bindingMismatches.push('KT125_IDENTITY_RPC entrypoint');
           const sha256=text=>createHash('sha256').update(text).digest('hex');
           writeFileSync(process.env.RUNNER_TEMP+'/KT134_RELEASE_BASELINE.json',JSON.stringify({
             commit:process.env.GITHUB_SHA,metadataOnly:true,releaseOrder,
-            rollbackOrder:[...releaseOrder].reverse(),stable,
+            rollbackOrder:[...releaseOrder].reverse(),stable,gatewayServices,bindingMismatches,
             kt125:{baseVersion:versions[0].version_id,
               storageCandidateSha256:sha256(candidate),recoveryCandidateSha256:sha256(recovery),
               recoveryRequiredAfterMultipartWrites:true}
           },null,2)+'\n');
+          if(bindingMismatches.length){
+            console.log('::warning::Active gateway bindings to reconcile before rollout: '+bindingMismatches.join(', '));
+          }
           console.log('Verified KT125 candidate and recovery syntax; captured stable Worker traffic allocations. No upload or deployment.');
           NODE
       - name: Archive metadata without changing a branch
