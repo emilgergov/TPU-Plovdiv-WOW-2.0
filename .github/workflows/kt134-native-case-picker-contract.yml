@@ -135,9 +135,21 @@ jobs:
                   const liveHtml=deployed.modules.find(item=>item.name===module.name);
                   const liveText=Buffer.from(liveHtml.content_base64,'base64').toString();
                   if(['KT134_CINEMATIC_AUTOMATIC_PREVIEW.html','KT134_CINEMATIC_DASHBOARD_PREVIEW.html'].includes(name)){
-                    const blocks=[...liveText.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi)].map(m=>m[0]);
-                    const data=gzipSync(JSON.stringify({id,name,blocks})).toString('base64').match(/.{1,2400}/g);
-                    data.forEach((chunk,index)=>console.log('::notice::KT134_STYLE '+name+' '+index+' '+data.length+' '+chunk));
+                    const blocks=text=>[...text.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi)].map(m=>m[0]);
+                    const patch=execFileSync('python3',['-c',[
+                      'import sys,json,difflib',
+                      'old,new=json.load(sys.stdin)',
+                      'def flatten(blocks): return [line for block in blocks for line in block.splitlines(keepends=True)]',
+                      'a,b=flatten(old),flatten(new)',
+                      'changes=[]',
+                      'for tag,i,j,k,l in difflib.SequenceMatcher(None,a,b,autojunk=False).get_opcodes():',
+                      ' if tag != "equal": changes.append([i,j,b[k:l]])',
+                      'json.dump(dict(sizes=[len(block.splitlines(keepends=True)) for block in new],changes=changes),sys.stdout,ensure_ascii=False)'
+                    ].join('\n')],{input:JSON.stringify([blocks(local.toString()),blocks(liveText)])});
+                    const data=gzipSync(JSON.stringify({id,name,patch:JSON.parse(patch),
+                      digest:sha256(JSON.stringify(blocks(liveText)))})).toString('base64').match(/.{1,8500}/g);
+                    console.log('::notice::KT134_STYLE_SIZE '+name+' '+data.length);
+                    data.slice(0,4).forEach((chunk,index)=>console.log('::notice::KT134_STYLE '+name+' '+index+' '+data.length+' '+chunk));
                   }
                   if(styles(local.toString())!==styles(Buffer.from(liveHtml.content_base64,'base64').toString()))
                     changedGatewayStyles.push(name);
