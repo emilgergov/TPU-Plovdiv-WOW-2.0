@@ -2,7 +2,11 @@ name: KT134 identify authenticated case picker native contracts
 on:
   push:
     branches: [kt134-auto-mode-isolated, kt134-large-dossier]
-    paths: ['.github/workflows/kt134-native-case-picker-contract.yml', 'kt134-auto/kt125-state-chunks.mjs']
+    paths:
+      - '.github/workflows/kt134-native-case-picker-contract.yml'
+      - 'cloudflare/ai-author-v27/src/**'
+      - 'kt134-auto/kt125-state-chunks.mjs'
+      - 'kt134-auto/KT134_RELEASE_ACCEPTANCE.md'
 permissions:
   contents: read
 jobs:

@@ -1,7 +1,7 @@
 import {prepareSecondaryEvidence} from './kt134-secondary-evidence.mjs';
 import {decodeFramedJson,EG_STAGE_FRAME_CONTENT_TYPE} from '../../../kt134-auto/kt134-json-frames.mjs';
 import {originalReviewTypes,originalTextMediaTypes,ORIGINAL_TEXT_PART_BYTES} from '../../../kt134-auto/kt134-original-dossier-review.mjs';
-import {getLegalContext} from "./legal-v11-loader.mjs";
+import {getLegalContext,restoreV11ReferenceTexts} from "./legal-v11-loader.mjs";
 import {createKt134Stage1LeadingHandler} from "./kt134-stage1-leading.mjs";
 import {kt134ReviewerRouteIssues,kt134ReviewerActionMatch} from "./kt134-reviewer-route-alignment.mjs";
 import {deriveKt134LegalDisposition,kt134DispositionTextIssues} from "./kt134-legal-disposition.mjs";
@@ -1048,6 +1048,7 @@ const gateText=value.replace(/\*\*/gu,"").replace(/^\s{0,3}#{1,6}\s*/gmu,"");
     // Server-read normative MASTER excerpts accompany the signed reviewer
     // intermediate handoff so Stage5 evaluates the SAME legal source set.
     // These excerpts establish text/provenance, never legal applicability.
+    verifiedLegalReferences:verifiedLegalCorpus.legalProvisions.map(({fullLegalText,...reference})=>reference),
     verifiedLegalExcerpts:verifiedLegalCorpus.legalProvisions
       .map(({fullLegalText,...reference})=>JSON.stringify({
        ...reference,legalExcerpt:fullLegalText.slice(0,3200),
@@ -1362,8 +1363,25 @@ async function handleStage5Document(request,env){
    let documentReviewNotes=[];
    let documentReviewStatus='not_run';
    try {
+     const composeSignal=AbortSignal.timeout(65000);
+     const exactLegal=Array.isArray(d.verifiedLegalReferences)?
+      await restoreV11ReferenceTexts(d.verifiedLegalReferences):null;
+     const legalContext=exactLegal?await prepareSecondaryEvidence([],exactLegal,async(role,packet)=>{
+       const response=await handleKt134OriginalPage(new Request(request.url,{
+        method:"POST",signal:composeSignal,headers:{
+         Authorization:request.headers.get("Authorization"),"Content-Type":"text/plain",
+         "X-KT134-Review-Role":role,"X-KT134-Text-Part":"1","X-KT134-Merge-Review":"1"
+        },body:JSON.stringify(packet)
+       }),env);
+       if(!response.ok)throw Error("STAGE5_LEGAL_REVIEW_UNAVAILABLE");
+       return response.json();
+     }):null;
+     const stage5Law=role=>legalContext?{
+        archiveTexts:legalContext.documentRecords,
+        reviewedArchiveTexts:legalContext.reviewed?.map(item=>({filename:item.filename,pages:item[role]}))
+       }:{archiveExcerpts:Array.isArray(d.verifiedLegalExcerpts)?d.verifiedLegalExcerpts:[]};
      const composeResponse=await fetch("https://api.openai.com/v1/responses",{
-       method:"POST",signal:AbortSignal.timeout(65000),
+       method:"POST",signal:composeSignal,
        headers:{"Authorization":"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
        body:JSON.stringify({model:env.KT134_STAGE45_MODEL||"gpt-4.1-mini",
     ...(env.KT134_STAGE45_MODEL==="gpt-6.2-sol"?{reasoning:{effort:"low"}}:{}),store:false,max_output_tokens:3300,
@@ -1399,7 +1417,7 @@ async function handleStage5Document(request,env){
            parcels:input.parcelIds,caseContext:stage5RecipientCaseContext(input.caseContext),
            originalPageReviews:input.caseContext?.originalReviews?.map(({filename,archive,author})=>({filename,archive,pages:author})),
            verifiedLegalContext:{
-             archiveExcerpts:Array.isArray(d.verifiedLegalExcerpts)?d.verifiedLegalExcerpts:[],
+             ...stage5Law("author"),
              qualificationRecord:input.qualificationRecord||null
            },
            legalEvidenceWarnings:issues.slice(0,12),
@@ -1438,7 +1456,7 @@ async function handleStage5Document(request,env){
          if(generatedBody){
            const reviewed=await reviewStage5Body(env,{
              body:generatedBody,panelId:Number(match[1]),title,action:signedReviewerAction,
-             evidence:{automatic:true,caseContext:stage5RecipientCaseContext(input.caseContext),legalExcerpts:d.verifiedLegalExcerpts||[],
+             evidence:{automatic:true,caseContext:stage5RecipientCaseContext(input.caseContext),legalContext:stage5Law("reviewer"),
               originalPageReviews:input.caseContext?.originalReviews?.map(({filename,archive,reviewer})=>({filename,archive,pages:reviewer})),
                qualificationRecord:input.qualificationRecord||null,rows:disposition.rows}
            });

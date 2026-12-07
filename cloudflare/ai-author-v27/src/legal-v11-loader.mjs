@@ -147,6 +147,26 @@ export async function getLegalContext({archiveSHA256,subject="",scope="",caseTex
   fullTextSourcesAvailable:entries.length,allSourceIds:Object.keys(ARCHIVE),
   note:"Точни текстове от архив V11 с проверен SHA-256; приложимостта се преценява за конкретната преписка, а не следва автоматично от източника."};
 }
+// Rehydrate signed Stage4 references against the exact V11 archive.
+export async function restoreV11ReferenceTexts(references){
+ const output=[];
+ for(const ref of references){
+  const id=Object.keys(ARCHIVE).find(key=>ARCHIVE[key].module.archiveEntry===ref.sourcePath);
+  if(!id)throw Error("V11 reference source missing");
+  const source=await unpack(id);
+  if(source.originalSHA256!==ref.originalSourceSHA256||source.contentSHA256!==ref.contentSHA256||
+     source.title!==ref.act)throw Error("V11 reference provenance mismatch");
+  const article=/^чл\. (\d+[а-я]?)$/iu.exec(ref.reference);
+  let body=article?articleInText(source.text,article[1]):null;
+  if(id==="zoos"&&/^Приложение № [12] към ЗООС$/u.test(ref.reference))
+   body=annexInText(source.text,ref.reference.match(/[12]/)[0]);
+  if(id==="ovosAnnex2"&&ref.reference==="Приложение № 2 към чл. 6 от Наредбата за ОВОС")
+   body=source.text;
+  if(!body)throw Error("V11 reference text missing");
+  put(output,source,ref.reference,body);
+ }
+ return output;
+}
 export async function getArticleFromV11(id,article){const source=await unpack(id);return {...source,article,text:articleInText(source.text,article)};}
 export async function getFullV11Document(id){return unpack(id);}
 export const V11_CORPUS_FILES=Object.freeze(Object.keys(ARCHIVE));

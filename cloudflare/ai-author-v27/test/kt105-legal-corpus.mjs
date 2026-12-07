@@ -54,3 +54,7 @@ const lateLegalContext=await getLegalContext({
  subject:'Предмет',scope:'Обхват',caseTexts:lateCaseTexts
 });
 assert.ok(lateLegalContext.legalProvisions.some(x=>x.act==='АПК'&&x.reference==='чл. 34'));
+const {restoreV11ReferenceTexts}=await import('../src/legal-v11-loader.mjs');
+const signedReferences=lateLegalContext.legalProvisions.map(({fullLegalText,...reference})=>reference);
+assert.deepEqual(await restoreV11ReferenceTexts(signedReferences),lateLegalContext.legalProvisions);
+await assert.rejects(restoreV11ReferenceTexts([{...signedReferences[0],contentSHA256:'0'.repeat(64)}]),/provenance mismatch/u);

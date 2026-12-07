@@ -10,7 +10,7 @@ export async function prepareSecondaryEvidence(sourceTexts,documentRecords,merge
  const records=[];
  for(const [kind,rows] of Object.entries({sourceTexts,documentRecords})){
   for(const [index,evidence] of rows.entries()){
-   const source=evidence.source||evidence.sourceId||evidence.fileName||evidence.file||kind;
+   const source=evidence.source||evidence.sourceId||evidence.fileName||evidence.file||evidence.sourcePath||kind;
    const page={documentId:'KT134_SECONDARY:'+kind+':'+index,pageNumber:1,status:'reviewed',
     findings:JSON.stringify({kind,index,source,evidence})};
    records.push({filename:String(source),author:[page],reviewer:[page]});
