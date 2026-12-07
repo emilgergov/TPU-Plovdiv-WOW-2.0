@@ -43,6 +43,10 @@ export async function http(request,db){
  }catch{return {status:400};}
  return await changeCase({db,caseId:detail[1],kind:detail[2],input});
 }
+export function retainLargeClassicState(root,text){
+ if(new TextEncoder().encode(text).length<400000||!root.CompressionStream)return 'plain';
+ return 'gzip';
+}
 export function makeClassicClient(fetch){
  async function api(path,body){
   const response=await fetch('/kt126/registry'+path,{
@@ -115,6 +119,8 @@ test('native SQL stores and restores several parts without changing ACL or revis
  assert.equal(await patched.http(request(transfer.body),db),true);
  assert.deepEqual((await patched.read(db,'one')).state,aboveLimit);
  assert.equal((await patched.read(db,'one')).record.revision,3);
+ assert.equal(patched.retainLargeClassicState({CompressionStream:true},'А'.repeat(5000001)),'plain');
+ assert.equal(patched.retainLargeClassicState({CompressionStream:true},'А'.repeat(200001)),'gzip');
  const classic=patched.makeClassicClient(async(path,options)=>{
   assert.equal(path,'/kt126/registry/one/state');
   assert.match(options.headers['Content-Type'],/profile=kt126-state-parts-v1/);

@@ -196,5 +196,11 @@ export function patchKt125ClassicStateClient(source){
     const kt126Framed = ${body} && ${path}.endsWith("/state")
       ? await (${encodeKt126StateRequest.toString()})(${body}.revision,${body}.state)
       : null;`;
- return source.replace(matches[0][0],()=>start+setup+updated);
+ const patched=source.replace(matches[0][0],()=>start+setup+updated);
+ // Old clients cannot decode an envelope above their 10 MB inflate limit.
+ // Keep larger snapshots in the original plain-object format instead.
+ const pack=/(if\s*\(\s*)(new TextEncoder\(\)\.encode\(\w+\)\.length)(\s*<\s*(?:400000|4e5)\s*\|\|\s*!\w+\.CompressionStream)/g;
+ const packAnchors=[...patched.matchAll(pack)];
+ assert.equal(packAnchors.length,1,'KT125 classic snapshot pack anchor mismatch');
+ return patched.replace(pack,'$1$2 > 10000000 || $2$3');
 }
