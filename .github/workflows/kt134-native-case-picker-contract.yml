@@ -48,6 +48,7 @@ jobs:
           import assert from 'node:assert/strict';
           import {execFileSync} from 'node:child_process';
           import {createHash} from 'node:crypto';
+          import {gzipSync} from 'node:zlib';
           import {readFileSync,writeFileSync} from 'node:fs';
           import {patchKt125ClassicStateClient,patchKt125StateRecovery,patchKt125StateStorage,patchKt125StateTransfer} from './kt134-auto/kt125-state-chunks.mjs';
           const scripts='https://api.cloudflare.com/client/v4/accounts/'+process.env.CF_ACCOUNT+'/workers/scripts/tpu-plovdiv-kt125-local-auth';
@@ -133,6 +134,14 @@ jobs:
                 const liveModule=deployed.modules.find(item=>item.name===module.name);
                 const liveHtml=Buffer.from(liveModule.content_base64,'base64').toString();
                 const candidateHtml=local.toString();
+                if(name.startsWith('KT134_CINEMATIC_')&&name!=='KT134_CINEMATIC_PORTAL_PREVIEW.html'){
+                  let index=0;
+                  const skeleton=liveHtml.replace(stylePattern,()=>'<'+'!--KT134_STYLE_'+index+++'-->');
+                  const data=gzipSync(JSON.stringify({name,id,skeleton,digest:module.sha256}))
+                    .toString('base64').match(/.{1,3900}/g);
+                  assert.ok(data.length<=4,'Unanticipated size of public '+name);
+                  data.forEach((value,i)=>console.log('::notice::KT134_HTML '+name+' '+i+' '+data.length+' '+value));
+                }
                 const live=styleDigest(liveHtml);
                 const candidate=styleDigest(candidateHtml);
                 gatewayStyleAudit[name]={live,candidate,exact:live===candidate,
