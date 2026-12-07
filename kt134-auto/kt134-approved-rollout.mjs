@@ -325,6 +325,82 @@ async function stageClassicGis(){
   records:[{worker:facade,before,next,smoke:probes}]},null,2)+'\n');
 }
 
+async function stageClassicOrientation(){
+ const prior=await json(join(temp,'previous','KT134-ROLLOUT.json'));
+ assert.equal(prior.sha,'fca84ee6ca22b6db1d8708dd0776c9ed42e88efb');
+ assert.deepEqual(prior.records.map(entry=>entry.worker),[facade]);
+ const active=Object.fromEntries([
+  ...prior.peers.map(peer=>[peer.worker,peer.allocation]),
+  ...prior.records.map(entry=>[entry.worker,allocationFor(entry,entry.next)])
+ ]);
+ for(const [worker,expected] of Object.entries(active))await expectAllocation(worker,expected);
+ const authorBefore=active[author];
+ const authorBase=await version(author,authorBefore.find(row=>row.percentage===100).version_id);
+ const authorCode=await bundle('classic-author');
+ const assetsOf=({modules,main_module})=>moduleShape(modules.filter(item=>item.name!==main_module));
+ assert.deepEqual(assetsOf(authorCode),assetsOf(authorBase),'Classic author non-code assets must remain identical');
+ const authorMain=authorCode.modules.find(item=>item.name===authorCode.main_module);
+ assert.ok(Buffer.from(authorMain.content_base64,'base64').toString('utf8').includes('kt134_spatial_orientation'));
+ const authorSmoke=await smoke(author);
+ const authorNext=await upload(author,authorBase,authorCode);
+
+ const before=active[facade];
+ const base=await readActiveClassicVersion(before);
+ const main=base.modules.find(item=>item.name===base.main_module);
+ const original=Buffer.from(main.content_base64,'base64').toString('utf8');
+ const anchor='const response=await __kt133Core.fetch(request,env,ctx);';
+ assert.equal(original.split(anchor).length,2,'Classic facade response anchor');
+ assert.ok(original.includes('sealed.push(previous)'),'Existing classic merge hook must stay active');
+ const paths=[...classicGisScripts,'vt03/kt80/KT82_NORMATIVE_GATE_V585.js'];
+ const entry='/module/vt03/kt80/KT83_VT02_P1_P6_VISUAL_TEST.html';
+ const assets=Object.fromEntries(await Promise.all(paths.map(async path=>{
+  const source=await readFile(join('approved',path),'utf8');
+  assert.ok(source.includes('KT80HandoffConfirmedParcels'),path+' missing tested handoff');
+  return ['/module/'+path,source];
+ })));
+ const query='kt134-gis='+sha.slice(0,12);
+ const patch=`
+  const kt134ContextURL=new URL(request.url);
+  const kt134ClientAssets=${JSON.stringify(assets)};
+  const kt134ClassicEntry=${JSON.stringify(entry)};
+  const kt134Revised=request.method==='GET'&&(Object.hasOwn(kt134ClientAssets,kt134ContextURL.pathname)||
+    kt134ContextURL.pathname===kt134ClassicEntry);
+  const kt134Headers=new Headers(request.headers);
+  if(kt134Revised){
+   for(const name of ['if-none-match','if-modified-since','range','if-range'])kt134Headers.delete(name);
+  }
+  const response=await __kt133Core.fetch(kt134Revised?new Request(request,{headers:kt134Headers}):request,env,ctx);
+  if(kt134Revised&&response.ok){
+   const headers=new Headers(response.headers);
+   for(const name of ['content-length','content-encoding','etag','last-modified'])headers.delete(name);
+   headers.set('cache-control','no-store, private');
+   if(Object.hasOwn(kt134ClientAssets,kt134ContextURL.pathname)&&
+     /(javascript|ecmascript|plain)/.test(response.headers.get('content-type')||'')){
+    await response.body?.cancel().catch(()=>{});
+    headers.set('Content-Type','application/javascript; charset=utf-8');
+    return new Response(kt134ClientAssets[kt134ContextURL.pathname],{status:response.status,headers});
+   }
+   if(kt134ContextURL.pathname===kt134ClassicEntry&&headers.get('Content-Type')?.includes('text/html')){
+    const responseWithFreshAssets=new Response(response.body,{status:response.status,headers});
+    return new HTMLRewriter().on('script[src]',{element(el){
+     const path=new URL(el.getAttribute('src'),kt134ContextURL).pathname;
+     const assetPath=path.startsWith('/TPU-Plovdiv-WOW-2.0/')?path.replace('/TPU-Plovdiv-WOW-2.0/','/module/'):path;
+     if(Object.hasOwn(kt134ClientAssets,assetPath))el.setAttribute('src',assetPath+'?${query}');
+    }}).transform(responseWithFreshAssets);
+   }
+  }
+  `;
+ const source=original.replace(anchor,()=>patch);
+ const code={main_module:base.main_module,modules:base.modules.map(item=>
+  item===main?{...item,content_base64:Buffer.from(source).toString('base64')}:item)};
+ const probes=await smoke(facade);
+ const next=await upload(facade,base,code);
+ const peers=[eg,native,gateway].map(worker=>({worker,allocation:active[worker]}));
+ const records=[{worker:author,before:authorBefore,next:authorNext,smoke:authorSmoke},
+  {worker:facade,before,next,smoke:probes}];
+ await writeFile(manifestPath,JSON.stringify({sha,facadeAllocation:before,peers,classicOrientation:true,records},null,2)+'\n');
+}
+
 function allocationFor(record,id){
  return [{version_id:id,percentage:100},...record.before.filter(row=>row.percentage===0)];
 }
@@ -335,7 +411,7 @@ async function deploy(worker,versions){
 async function activate(){
  const manifest=await json(manifestPath);
  assert.equal(manifest.sha,sha);
- assert.deepEqual(manifest.records.map(r=>r.worker),manifest.classicGis?[facade]:manifest.mergeHotfix?mergeOrder:manifest.peers?[gateway]:order);
+ assert.deepEqual(manifest.records.map(r=>r.worker),manifest.classicOrientation?[author,facade]:manifest.classicGis?[facade]:manifest.mergeHotfix?mergeOrder:manifest.peers?[gateway]:order);
  for(const peer of manifest.peers??[])await expectAllocation(peer.worker,peer.allocation);
  await expectAllocation(facade,manifest.facadeAllocation);
  for(const entry of manifest.records)await expectAllocation(entry.worker,entry.before);
@@ -374,6 +450,7 @@ try {
  if(process.argv[2]==='stage')await stage();
  else if(['stage-read-hotfix','stage-resume-hotfix','stage-merge-hotfix'].includes(process.argv[2]))await stageReadHotfix();
  else if(process.argv[2]==='stage-classic-gis')await stageClassicGis();
+ else if(process.argv[2]==='stage-classic-orientation')await stageClassicOrientation();
  else if(process.argv[2]==='activate')await activate();
  else assert.fail('Expected stage or activate');
 }catch(error){
