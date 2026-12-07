@@ -42,7 +42,12 @@ jobs:
           set -euo pipefail
           mkdir -m 700 "$SNAPSHOT"
           cp "$RUNNER_TEMP/kt134-snapshot/manifest.json" "$SNAPSHOT/"
-          node checkpoints/kt134-2026-12-07/data.mjs capture
+          status=0
+          node checkpoints/kt134-2026-12-07/data.mjs capture > "$RUNNER_TEMP/storage-capture.log" 2>&1 || status=$?
+          if (( status )); then
+            grep -E '^(AssertionError|Error|TypeError|D1 export captured|R2 captured)' "$RUNNER_TEMP/storage-capture.log" | cut -c1-220 | while IFS= read -r line; do printf '::error title=KT134 storage capture::%s\n' "$line"; done
+            exit "$status"
+          fi
           printf '::notice title=Verified storage inventory::%s\n' "$(jq -c . "$SNAPSHOT/storage-manifest.json")"
           export GNUPGHOME="$(mktemp -d)"
           gpg --batch --import checkpoints/kt134-2026-12-07/recipient.asc

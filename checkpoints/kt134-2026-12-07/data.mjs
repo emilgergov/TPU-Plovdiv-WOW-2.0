@@ -101,6 +101,24 @@ if (process.argv[2]==='capture') {
     bucket:destination,index:prefix+archive+'/index.json',parts:parts.length,
     bytes:parts.reduce((sum,part)=>sum+part.bytes,0),sha256:hash(index)
   }));
+} else if(process.argv[2]==='retrieve') {
+  const [key,digest,folder]=process.argv.slice(3);
+  assert.match(key,/^__technical_checkpoints__\/WOW-KT134-STABLE-2026-12-07\/\d+-\d+\/(workers|storage)\/index\.json$/);
+  assert.match(digest,/^[0-9a-f]{64}$/);
+  const bytes=Buffer.from(await (await req(object(destination,key))).arrayBuffer());
+  assert.equal(hash(bytes),digest,'Backup index digest mismatch');
+  const index=JSON.parse(bytes);
+  assert.equal(index.bucket,destination);
+  assert.ok(index.parts.length>0);
+  await mkdir(folder,{mode:0o700});
+  for(const [number,part] of index.parts.entries()) {
+    const name='part-'+String(number).padStart(6,'0');
+    assert.equal(part.key,key.replace(/index\.json$/,name));
+    const contents=Buffer.from(await (await req(object(destination,part.key))).arrayBuffer());
+    assert.equal(contents.length,part.bytes);
+    assert.equal(hash(contents),part.sha256);
+    await writeFile(folder+'/'+name,contents,{mode:0o600,flag:'wx'});
+  }
 } else {
-  throw Error('Specify capture or store');
+  throw Error('Specify capture, store or retrieve');
 }
