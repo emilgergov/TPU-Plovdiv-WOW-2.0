@@ -76,6 +76,18 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
   });
   return records.length?await mergeOriginalReviews(records,mergeReview):[];
  };
+ const mergeStructured=async groups=>{
+  const records=[];
+  for(const [kind,rows] of Object.entries(groups)){
+   if(!Array.isArray(rows))continue;
+   for(const [index,row] of rows.entries()){
+    const page={documentId:'KT134_STRUCTURED:'+kind+':'+index,pageNumber:1,status:'reviewed',
+     findings:JSON.stringify({kind,index,evidence:row})};
+    records.push({filename:kind+' #'+(index+1),author:[page],reviewer:[page]});
+   }
+  }
+  return records.length?await mergeOriginalReviews(records,mergeReview):[];
+ };
  const mergeReview=async(role,body)=>{
   const response=await fetchImpl(base+'/kt134/original-page-review',{
    method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'text/plain',
@@ -123,6 +135,16 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
           sourceTruncationNotice:'Извлечените текстове са прегледани поетапно. Обобщението не замества оригиналите.'
         }};
       }
+    }
+    if(hasOriginalReviews&&byteSize(stage4WithReviews)>1_000_000){
+      const detail=stage4WithReviews.completeCaseEvidence;
+      const mergedStructure=await mergeStructured({
+        evidence:stage4WithReviews.evidence,documentRecords:detail.documentRecords,documents:detail.documents
+      });
+      if(mergedStructure.length)stage4WithReviews={...stage4WithReviews,evidence:[],completeCaseEvidence:{
+        ...detail,documentRecords:[],documents:[],originalReviews:[...detail.originalReviews,...mergedStructure],
+        structuredEvidenceNotice:'Структурираните доказателства са прегледани поетапно. Сверете обобщението с оригиналите.'
+      }};
     }
     const transport=hasOriginalReviews?stage4WithReviews:limitKt134Stage4Payload(stage4WithReviews);
     // Only this truthful, bounded evidence set was seen by EG Author/Reviewer.
@@ -221,6 +243,14 @@ export function createKt134EgStage45Bridge({workerBase,accessToken,fetchImpl,
               'Извлечените текстове са прегледани поетапно. Обобщението не замества оригиналите.';
           }
         }
+      }
+      if(byteSize(stage5Request)>1_000_000){
+        const context=stage5Request.caseContext;
+        const mergedStructure=await mergeStructured({confirmedFacts:context.confirmedFacts,parcels:context.parcels});
+        if(mergedStructure.length)stage5Request.caseContext={
+          ...context,confirmedFacts:[],parcels:[],originalReviews:[...context.originalReviews,...mergedStructure],
+          structuredEvidenceNotice:'Структурираните доказателства са прегледани поетапно. Сверете обобщението с оригиналите.'
+        };
       }
       result=await post('/stage5-document',stage5Request);
     }else try{

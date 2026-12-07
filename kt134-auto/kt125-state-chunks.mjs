@@ -167,12 +167,16 @@ export function patchKt125StateTransfer(source){
       ${target[2]} = await kt126StateChunks.receive(request);
     } else {`+target[3]+tail.slice(0,guard.index)+'}\n    '+tail.slice(guard.index);
  const patched=source.slice(0,target.index)+next;
- const sizeGuard=/if\s*\(\s*new TextEncoder\(\)\.encode\((\w+)\)\.length\s*>\s*900000\s*\)\s*return\s*\{\s*status:\s*413\s*\};/g;
- const sizeMatches=[...patched.matchAll(sizeGuard)];
- assert.equal(sizeMatches.length,1,'KT125 native state storage size anchor mismatch');
- const journal=/kt126StateChunks\.prepare\(\w+,\s*(\w+),\s*\w+,\s*\w+,\s*(\w+)\.revision/;
+ const journal=/kt126StateChunks\.prepare\(\w+,\s*(\w+),\s*(\w+),\s*\w+,\s*(\w+)\.revision/;
  const args=journal.exec(patched);
  assert.ok(args,'KT125 state storage arguments missing');
- return patched.replace(sizeGuard,(_,content)=>`if (new TextEncoder().encode(${content}).length > 900000 &&
-   !(${args[1]} === "state" && kt126StateChunks.wasTransferred(${args[2]}))) return {status:413};`);
+ const bound=new RegExp(`if\\s*\\(\\s*(new TextEncoder\\(\\)\\.encode\\(${args[2]}\\)\\.length\\s*>\\s*[0-9_eE.+-]+)\\s*\\)`,'g');
+ const prefix=patched.slice(Math.max(0,args.index-4000),args.index);
+ const matches=[...prefix.matchAll(bound)];
+ assert.equal(matches.length,1,'KT125 native state storage size anchor mismatch');
+ const index=Math.max(0,args.index-4000)+matches[0].index;
+ const [condition,comparison]=matches[0];
+ return patched.slice(0,index)+`if (${comparison} &&
+   !(${args[1]} === "state" && kt126StateChunks.wasTransferred(${args[3]})))`+
+  patched.slice(index+condition.length);
 }

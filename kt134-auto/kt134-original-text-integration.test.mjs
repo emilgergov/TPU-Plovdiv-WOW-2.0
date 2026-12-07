@@ -190,6 +190,9 @@ test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 M
  assert.ok(wireBytes(set)>1_000_000);
  const extracts=Array.from({length:50},(_,i)=>({source:'extract-'+i,text:'Е'.repeat(10200)+' край '+i}));
  assert.ok(wireBytes(extracts)>1_000_000);
+ const structured=Array.from({length:104},(_,i)=>({factId:'F'+i,status:'established',
+  value:'Н'.repeat(5100)+' край '+i}));
+ assert.ok(wireBytes(structured)>1_000_000);
  let activeRole;
  const ordinal={author:new Map(),reviewer:new Map()};
  t.mock.method(globalThis,'fetch',async (_url,options)=>{
@@ -211,7 +214,7 @@ test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 M
  const bridge=createKt134EgStage45Bridge({
   workerBase:base,accessToken:env.AI_AUTHOR_ACCESS_TOKEN,
   stage4RequestFactory:()=>({task:'draft_normative_proposal',caseId,subject:'Искане',
-   scope:'Предмет на проверката',parcelIds:[],requestId:'synthetic',evidenceRevision:3,completeCaseEvidence:{sourceTexts:extracts}}),
+   scope:'Предмет на проверката',parcelIds:[],requestId:'synthetic',evidenceRevision:3,evidence:structured,completeCaseEvidence:{sourceTexts:extracts}}),
   fetchImpl:async(url,options)=>{
    if(url.endsWith(path)){
     activeRole=options.headers['X-KT134-Review-Role'];
@@ -247,9 +250,12 @@ test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 M
  const doc=await word.buildDraft(result);
  assert.match(new TextDecoder().decode(unzipSync(doc)['word/document.xml']),/Тестов проект/u);
  for(const role of ['author','reviewer']){
-  assert.equal(ordinal[role].size,set.length+extracts.length);
+  assert.equal(ordinal[role].size,set.length+extracts.length+structured.length);
   for(const [index,entry] of extracts.entries())
    assert.equal(ordinal[role].get('KT134_EXTRACTED_SOURCE:'+index+':'+entry.source),entry.text);
+  for(const [index,entry] of structured.entries())
+   assert.deepEqual(JSON.parse(ordinal[role].get('KT134_STRUCTURED:evidence:'+index)),
+    {kind:'evidence',index,evidence:entry});
   for(const { [role]:[page] } of set)assert.equal(ordinal[role].get(page.documentId),page.findings);
   assert.match(out[0].completeCaseEvidence.originalReviews[0][role][0].findings,/78 порции/);
   const receipt=out[0].completeCaseEvidence.originalReviews[0][role][0].coverage;
