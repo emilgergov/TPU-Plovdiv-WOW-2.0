@@ -42,7 +42,7 @@ jobs:
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import {execFileSync} from 'node:child_process';
-          import {patchKt125StateStorage,patchKt125StateTransfer} from './kt134-auto/kt125-state-chunks.mjs';
+          import {patchKt125ClassicStateClient,patchKt125StateStorage,patchKt125StateTransfer} from './kt134-auto/kt125-state-chunks.mjs';
           const scripts='https://api.cloudflare.com/client/v4/accounts/'+process.env.CF_ACCOUNT+'/workers/scripts/tpu-plovdiv-kt125-local-auth';
           async function get(url){
             const response=await fetch(url,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
@@ -58,7 +58,7 @@ jobs:
           assert.equal(active.modules?.length,1);
           const source=Buffer.from(active.modules[0].content_base64,'base64').toString('utf8');
           let candidate;
-          try{candidate=patchKt125StateTransfer(patchKt125StateStorage(source));}
+          try{candidate=patchKt125ClassicStateClient(patchKt125StateTransfer(patchKt125StateStorage(source)));}
           catch(error){
             const detail=String(error.message).split('\n')[0];
             console.log('::error::'+detail);

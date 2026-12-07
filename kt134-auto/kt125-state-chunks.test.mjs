@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {patchKt125StateStorage} from './kt125-state-chunks.mjs';
+import {encodeKt126StateRequest} from './kt126-state-transfer.mjs';
+import {patchKt125StateStorage,patchKt125StateTransfer} from './kt125-state-chunks.mjs';
 
 const fixture=`
 export async function write(db,caseId,input,event,kind='state',who={userId:'owner'},now=1){
  const content=JSON.stringify(input.state);
+ if(new TextEncoder().encode(content).length>900000)return {status:413};
  const mutation=db.prepare('UPDATE registry SET revision=revision+1 WHERE case_id=? AND revision=? AND owner=?')
   .bind(caseId,input.revision,who.userId);
  const version=db.prepare(\`INSERT INTO kt126_versions(case_id,revision,actor_id,kind,content_json,created_at_ms) SELECT case_id,revision,?,?,?,? FROM registry WHERE case_id=? AND changes()=1\`).bind(who.userId,kind,content,now,caseId);
@@ -19,8 +21,29 @@ export async function read(db,caseId,who='owner'){
  if(!record)return null;
  const v=await db.prepare("SELECT revision,content_json FROM kt126_versions WHERE case_id=? AND kind='state' ORDER BY revision DESC LIMIT 1").bind(caseId).first();
  return {record,state:v?JSON.parse(v.content_json):null};
+}
+async function changeCase({db,caseId,kind,input}){
+ return write(db,caseId,input,'framed-test',kind);
+}
+export async function http(request,db){
+ const detail=[null,'one','state'];
+ let input;try{
+  const reader=request.body?.getReader();
+  if(!reader)throw Error('Missing body');
+  const chunks=[];let size=0;
+  for(;;){
+   const {done,value}=await reader.read();
+   if(done)break;
+   size+=value.length;
+   if(size>950000)return {status:413};
+   chunks.push(value);
+  }
+  input=JSON.parse(await new Blob(chunks).text());
+  if(!input||Array.isArray(input)||typeof input!=='object')throw Error('Invalid object');
+ }catch{return {status:400};}
+ return await changeCase({db,caseId:detail[1],kind:detail[2],input});
 }`;
-const patched=await import('data:text/javascript;base64,'+Buffer.from(patchKt125StateStorage(fixture)).toString('base64'));
+const patched=await import('data:text/javascript;base64,'+Buffer.from(patchKt125StateTransfer(patchKt125StateStorage(fixture))).toString('base64'));
 
 test('native SQL stores and restores several parts without changing ACL or revision semantics',async t=>{
  const sql=new DatabaseSync(':memory:');
@@ -68,4 +91,17 @@ test('native SQL stores and restores several parts without changing ACL or revis
  await assert.rejects(patched.read(db,'one'),/KT126_STATE_CHECKSUM_MISMATCH/u);
  sql.exec("DELETE FROM kt126_state_parts WHERE case_id='one' AND part=1");
  await assert.rejects(patched.read(db,'one'),/KT126_STATE_PARTS_INCOMPLETE/u);
+ sql.exec('DROP TRIGGER reject_test_part');
+ const aboveLimit={state:{documents:[{text:'Ж🙂'.repeat(200000)}],tail:'край'}};
+ const transfer=await encodeKt126StateRequest(2,aboveLimit);
+ assert.match(transfer.contentType,/profile=kt126-state-parts-v1/);
+ const request=body=>new Request('https://kt125.example/kt126/registry/one/state',{
+  method:'POST',headers:{'Content-Type':transfer.contentType},body
+ });
+ const raw=await transfer.body.text();
+ const corrupted=raw.replace(/(\n)[A-Za-z0-9]/,(_,lf)=>lf+(raw[raw.indexOf('\n')+1]==='A'?'B':'A'));
+ assert.deepEqual(await patched.http(request(corrupted),db),{status:400});
+ assert.equal(await patched.http(request(transfer.body),db),true);
+ assert.deepEqual((await patched.read(db,'one')).state,aboveLimit);
+ assert.equal((await patched.read(db,'one')).record.revision,3);
 });

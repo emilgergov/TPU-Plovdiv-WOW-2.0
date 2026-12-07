@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {encodeKt126StateRequest,KT126_STATE_PARTS_CONTENT_TYPE} from './kt126-state-transfer.mjs';
 
 // Injected into the self-contained KT125 Worker module by the existing
 // authenticated release pipeline. No writes occur while producing the patch.
@@ -179,4 +180,21 @@ export function patchKt125StateTransfer(source){
  return patched.slice(0,index)+`if (${comparison} &&
    !(${args[1]} === "state" && kt126StateChunks.wasTransferred(${args[3]})))`+
   patched.slice(index+condition.length);
+}
+
+export function patchKt125ClassicStateClient(source){
+ const api=/(async function api\((\w+),\s*(\w+)\)\s*\{)(\s*const\s+\w+\s*=\s*await\s+fetch\(["']\/kt126\/registry["']\s*\+\s*\2,\s*\{[\s\S]{0,700}?JSON\.stringify\(\3\)[\s\S]{0,250}?\}\);)/g;
+ const matches=[...source.matchAll(api)];
+ assert.equal(matches.length,1,'KT125 classic state client HTTP anchor mismatch');
+ const [,start,path,body,fetchCall]=matches[0];
+ const headers=fetchCall.replace(/(["']Content-Type["']:\s*)["']application\/json["']/,
+  '$1kt126Framed?.contentType ?? "application/json"');
+ const updated=headers.replace(`JSON.stringify(${body})`,`kt126Framed?.body ?? JSON.stringify(${body})`);
+ assert.notEqual(headers,fetchCall,'KT125 classic client content type anchor mismatch');
+ assert.notEqual(updated,headers,'KT125 classic client request body anchor mismatch');
+ const setup=`\n    const KT126_STATE_PARTS_CONTENT_TYPE = ${JSON.stringify(KT126_STATE_PARTS_CONTENT_TYPE)};
+    const kt126Framed = ${body} && ${path}.endsWith("/state")
+      ? await (${encodeKt126StateRequest.toString()})(${body}.revision,${body}.state)
+      : null;`;
+ return source.replace(matches[0][0],()=>start+setup+updated);
 }
