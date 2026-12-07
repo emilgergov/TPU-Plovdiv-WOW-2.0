@@ -211,7 +211,7 @@ jobs:
           run-id: 47822044440
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/previous
-      - name: Verify the artifact and stage the gateway only
+      - name: Verify the artifact, preserve deployed Word bytes, and stage the gateway only
         run: |
           test "$(cat "$RUNNER_TEMP/candidate/source-commit.txt")" = "$APPROVED_SHA"
           (cd "$RUNNER_TEMP/candidate" && sha256sum --strict -c SHA256SUMS)

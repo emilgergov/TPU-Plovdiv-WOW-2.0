@@ -150,10 +150,24 @@ async function stageReadHotfix(){
  const previous=prior.records.find(entry=>entry.worker===gateway);
  const base=await version(gateway,previous.next);
  const code=await bundle('bridge');
+ const isDemoWord=module=>/^[a-f0-9]+-KT134_TEST_PROEKT_OTGOVOR_VAZRAZHENIE\.docx$/.test(module.name);
+ const previousWord=base.modules.filter(isDemoWord);
+ const generatedWord=code.modules.filter(isDemoWord);
+ assert.equal(previousWord.length,1);
+ assert.equal(generatedWord.length,1);
+ const main=code.modules.find(module=>module.name===code.main_module);
+ const newSource=Buffer.from(main.content_base64,'base64').toString();
+ assert.ok(newSource.includes('X-KT126-Read-Count')&&newSource.includes('KT126 classic original read rejected'));
+ // CI regenerates the demo archive. Keep the deployed Word bytes and update
+ // only the matching emitted import to point to that same deployed module.
+ if(generatedWord[0].name!==previousWord[0].name){
+  const importName='./'+generatedWord[0].name;
+  assert.equal(newSource.split(importName).length,2,'Expected one generated Word module import');
+  main.content_base64=Buffer.from(newSource.replace(importName,'./'+previousWord[0].name)).toString('base64');
+ }
+ code.modules=code.modules.map(module=>isDemoWord(module)?previousWord[0]:module);
  const assetShape=({modules,main_module})=>moduleShape(modules.filter(item=>item.name!==main_module));
  assert.deepEqual(assetShape(code),assetShape(base),'Gateway non-code assets must remain identical');
- const newSource=Buffer.from(code.modules.find(module=>module.name===code.main_module).content_base64,'base64').toString();
- assert.ok(newSource.includes('X-KT126-Read-Count')&&newSource.includes('KT126 classic original read rejected'));
  const smokeResult=await smoke(gateway);
  const next=await upload(gateway,base,code);
  const peers=order.filter(worker=>worker!==gateway).map(worker=>({worker,allocation:active[worker]}));
