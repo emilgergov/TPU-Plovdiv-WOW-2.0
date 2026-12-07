@@ -172,10 +172,10 @@ export function patchKt125StateTransfer(source){
  assert.ok(args,'KT125 state storage arguments missing');
  const bound=new RegExp(`if\\s*\\(\\s*(new TextEncoder\\(\\)\\.encode\\(${args[2]}\\)\\.length\\s*>\\s*[0-9_eE.+-]+)\\s*\\)`,'g');
  const prefix=patched.slice(Math.max(0,args.index-4000),args.index);
- const matches=[...prefix.matchAll(bound)];
- assert.equal(matches.length,1,'KT125 native state storage size anchor mismatch');
- const index=Math.max(0,args.index-4000)+matches[0].index;
- const [condition,comparison]=matches[0];
+ const sizeMatches=[...prefix.matchAll(bound)];
+ assert.equal(sizeMatches.length,1,'KT125 native state storage size anchor mismatch');
+ const index=Math.max(0,args.index-4000)+sizeMatches[0].index;
+ const [condition,comparison]=sizeMatches[0];
  return patched.slice(0,index)+`if (${comparison} &&
    !(${args[1]} === "state" && kt126StateChunks.wasTransferred(${args[3]})))`+
   patched.slice(index+condition.length);
