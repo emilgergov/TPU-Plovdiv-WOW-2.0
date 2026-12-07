@@ -69,12 +69,26 @@ export function patchKt125StateStorage(source){
   return code.replace(pattern,replacement);
  }
  assert.ok(!source.includes('KT126-SERVER-STATE-PARTS-1'),'KT125 state patch already present');
- // Fail closed on changes to the active ACL/revision transaction shape.
- let patched=patchUnique(source,/(const\s+(\w+)\s*=\s*await\s+db\.batch\(\[mutation,\s*version,\s*audit,\s*update\]\);)/,
-  'const $2 = await db.batch([mutation, version, audit, update, ...kt126StateParts.statements]);');
- patched=patchUnique(patched,/(const\s+version\s*=\s*db\.prepare\(.+?INSERT INTO kt126_versions[^\n]*?\)\.bind\(who\.userId,\s*kind,\s*)content(,\s*now,\s*caseId\);)/,
-  'const kt126StateParts = await kt126StateChunks.prepare(db, kind, content, caseId, input.revision, event);\n  $1kt126StateParts.content$2');
- patched=patchUnique(patched,/\bstate:\s*v\s*\?\s*JSON\.parse\(v\.content_json\)\s*:\s*null/,
-  'state: v ? await kt126StateChunks.restore(db, caseId, v) : null');
+ // The bundle can rename variables. Anchor to the exact journal insert
+ // and append parts to the same guarded D1 batch, after changes() consumers.
+ const versionPattern=/(const\s+(\w+)\s*=\s*(\w+)\.prepare\(.+?INSERT INTO kt126_versions[^\n]*?\)\.bind\(\w+\.userId,\s*(\w+),\s*)(\w+)(,\s*\w+,\s*(\w+)\);)/g;
+ const matches=[...source.matchAll(versionPattern)];
+ assert.equal(matches.length,1,'KT125 journal insert anchor mismatch');
+ const [line,prefix,version,db,kind,content,suffix,caseId]=matches[0];
+ const revisionCandidates=[...source.slice(Math.max(0,matches[0].index-4000),matches[0].index)
+  .matchAll(/\b(\w+)\.revision\b/g)];
+ assert.ok(revisionCandidates.length,'KT125 optimistic revision anchor missing');
+ const input=revisionCandidates.at(-1)[1];
+ let patched=source.replace(line,
+  `const kt126StateParts = await kt126StateChunks.prepare(${db}, ${kind}, ${content}, ${caseId}, ${input}.revision, crypto.randomUUID());\n  `+
+  prefix+'kt126StateParts.content'+suffix);
+ const batchPattern=new RegExp(`(await\\s+${db}\\.batch\\(\\[)(?![^\\]]*\\.\\.\\.)([^\\[\\]]*\\b${version}\\b[^\\[\\]]*)(\\]\\);)`,'g');
+ patched=patchUnique(patched,batchPattern,'$1$2, ...kt126StateParts.statements$3');
+ const readPattern=/(const\s+(\w+)\s*=\s*await\s+(\w+)\.prepare\(["']SELECT revision,content_json FROM kt126_versions WHERE case_id=\? AND kind='state' ORDER BY revision DESC LIMIT 1["']\)\.bind\((\w+)\)\.first\(\);)/g;
+ const readers=[...patched.matchAll(readPattern)];
+ assert.equal(readers.length,1,'KT125 current state reader anchor mismatch');
+ const [, ,row,readerDb,readerCase]=readers[0];
+ const restorePattern=new RegExp(`\\bstate:\\s*${row}\\s*\\?\\s*JSON\\.parse\\(${row}\\.content_json\\)\\s*:\\s*null`,'g');
+ patched=patchUnique(patched,restorePattern,`state: ${row} ? await kt126StateChunks.restore(${readerDb}, ${readerCase}, ${row}) : null`);
  return 'const kt126StateChunks = ('+kt126StateChunkStorage.toString()+')();\n'+patched;
 }

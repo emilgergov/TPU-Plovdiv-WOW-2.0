@@ -188,13 +188,16 @@ test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 M
  });
  const wireBytes=value=>encoder.encode(JSON.stringify(value)).length;
  assert.ok(wireBytes(set)>1_000_000);
+ const extracts=Array.from({length:50},(_,i)=>({source:'extract-'+i,text:'Е'.repeat(10200)+' край '+i}));
+ assert.ok(wireBytes(extracts)>1_000_000);
+ let activeRole;
  const ordinal={author:new Map(),reviewer:new Map()};
  t.mock.method(globalThis,'fetch',async (_url,options)=>{
   const input=JSON.parse(options.body).input;
   const merge=input[1].content[1].text;
   assert.ok(encoder.encode(merge).length<=ORIGINAL_TEXT_PART_BYTES);
   const x=JSON.parse(merge);
-  const role=x.entries[0].findings.startsWith('А')?'author':'reviewer';
+  const role=activeRole;
   for(const entry of x.entries){
    const parts=ordinal[role];
    parts.set(entry.documentId,(parts.get(entry.documentId)||'')+entry.findings);
@@ -208,9 +211,12 @@ test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 M
  const bridge=createKt134EgStage45Bridge({
   workerBase:base,accessToken:env.AI_AUTHOR_ACCESS_TOKEN,
   stage4RequestFactory:()=>({task:'draft_normative_proposal',caseId,subject:'Искане',
-   scope:'Предмет на проверката',parcelIds:[],requestId:'synthetic',evidenceRevision:3,completeCaseEvidence:{}}),
+   scope:'Предмет на проверката',parcelIds:[],requestId:'synthetic',evidenceRevision:3,completeCaseEvidence:{sourceTexts:extracts}}),
   fetchImpl:async(url,options)=>{
-   if(url.endsWith(path))return author.fetch(new Request(url,options),env);
+   if(url.endsWith(path)){
+    activeRole=options.headers['X-KT134-Review-Role'];
+    return author.fetch(new Request(url,options),env);
+   }
    const payload=JSON.parse(options.body);
    assert.ok(wireBytes(payload)<1_000_000);
    out.push(payload);
@@ -241,7 +247,9 @@ test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 M
  const doc=await word.buildDraft(result);
  assert.match(new TextDecoder().decode(unzipSync(doc)['word/document.xml']),/Тестов проект/u);
  for(const role of ['author','reviewer']){
-  assert.equal(ordinal[role].size,set.length);
+  assert.equal(ordinal[role].size,set.length+extracts.length);
+  for(const [index,entry] of extracts.entries())
+   assert.equal(ordinal[role].get('KT134_EXTRACTED_SOURCE:'+index+':'+entry.source),entry.text);
   for(const { [role]:[page] } of set)assert.equal(ordinal[role].get(page.documentId),page.findings);
   assert.match(out[0].completeCaseEvidence.originalReviews[0][role][0].findings,/78 порции/);
   const receipt=out[0].completeCaseEvidence.originalReviews[0][role][0].coverage;
