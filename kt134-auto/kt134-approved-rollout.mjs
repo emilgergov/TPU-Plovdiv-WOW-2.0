@@ -206,7 +206,13 @@ async function activate(){
  }
 }
 
-if(process.argv[2]==='stage')await stage();
-else if(process.argv[2]==='stage-read-hotfix')await stageReadHotfix();
-else if(process.argv[2]==='activate')await activate();
-else assert.fail('Expected stage or activate');
+try {
+ if(process.argv[2]==='stage')await stage();
+ else if(process.argv[2]==='stage-read-hotfix')await stageReadHotfix();
+ else if(process.argv[2]==='activate')await activate();
+ else assert.fail('Expected stage or activate');
+}catch(error){
+ const detail=String(error.message).slice(0,2500).replaceAll('%','%25').replaceAll('\r','%0D').replaceAll('\n','%0A');
+ console.log('::error::'+detail);
+ throw error;
+}
