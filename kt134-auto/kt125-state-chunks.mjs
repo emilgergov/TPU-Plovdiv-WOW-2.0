@@ -6,6 +6,7 @@ function kt126StateChunkStorage(){
  const format='KT126-SERVER-STATE-PARTS-1';
  const partBytes=256*1024;
  const encoder=new TextEncoder();
+ const transferred=new WeakSet();
  const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
   byte=>byte.toString(16).padStart(2,'0')).join('');
 
@@ -59,7 +60,58 @@ function kt126StateChunkStorage(){
   if(await digest(bytes)!==manifest.sha256)throw Error('KT126_STATE_CHECKSUM_MISMATCH');
   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
  }
- return {prepare,restore};
+ // Each frame is bounded independently. A failed transfer never reaches
+ // the existing optimistic revision and ACL guarded state transaction.
+ async function receive(request){
+  const reader=request.body?.getReader();
+  if(!reader)throw Error('KT126_STATE_TRANSFER_MISSING');
+  const decoder=new TextDecoder('utf-8',{fatal:true});
+  const partSize=192*1024;
+  let unfinished='',manifest,parts=[],size=0;
+  function consume(line){
+   if(!manifest){
+    if(line.length>256)throw Error('KT126_STATE_TRANSFER_HEADER');
+    manifest=JSON.parse(line);
+    if(!manifest||!Number.isSafeInteger(manifest.size)||manifest.size<1||
+       manifest.parts!==Math.ceil(manifest.size/partSize)||
+       !/^[a-f0-9]{64}$/.test(manifest.sha256))
+     throw Error('KT126_STATE_TRANSFER_HEADER');
+    return;
+   }
+   const expected=Math.min(partSize,manifest.size-size);
+   if(expected<1||line.length!==4*Math.ceil(expected/3)||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(line))throw Error('KT126_STATE_TRANSFER_PART');
+   const part=Uint8Array.from(atob(line),char=>char.charCodeAt(0));
+   if(part.length!==expected)throw Error('KT126_STATE_TRANSFER_PART');
+   parts.push(part);size+=part.length;
+  }
+  try{
+   for(;;){
+    const {value,done}=await reader.read();
+    if(done)break;
+    const lines=(unfinished+decoder.decode(value,{stream:true})).split('\n');
+    unfinished=lines.pop();
+    for(const line of lines){
+     if(line.length>256*1024)throw Error('KT126_STATE_TRANSFER_PART');
+     consume(line);
+    }
+    if(unfinished.length>256*1024)throw Error('KT126_STATE_TRANSFER_PART');
+   }
+   if(decoder.decode()||unfinished||!manifest||parts.length!==manifest.parts||size!==manifest.size)
+    throw Error('KT126_STATE_TRANSFER_INCOMPLETE');
+   const bytes=new Uint8Array(size);
+   let offset=0;
+   for(const part of parts){bytes.set(part,offset);offset+=part.length;}
+   if(await digest(bytes)!==manifest.sha256)throw Error('KT126_STATE_TRANSFER_CHECKSUM');
+   const input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+   if(input&&typeof input==='object'&&!Array.isArray(input))transferred.add(input);
+   return input;
+  }finally{
+   await reader.cancel().catch(()=>{});
+   reader.releaseLock();
+  }
+ }
+ return {prepare,restore,receive,wasTransferred:input=>transferred.has(input)};
 }
 
 export function patchKt125StateStorage(source){
@@ -90,5 +142,37 @@ export function patchKt125StateStorage(source){
  const [, ,row,readerDb,readerCase]=readers[0];
  const restorePattern=new RegExp(`\\bstate:\\s*${row}\\s*\\?\\s*JSON\\.parse\\(${row}\\.content_json\\)\\s*:\\s*null`,'g');
  patched=patchUnique(patched,restorePattern,`state: ${row} ? await kt126StateChunks.restore(${readerDb}, ${readerCase}, ${row}) : null`);
+ // The scoped HTTP entry is patched separately so the storage transform
+ // can also be exercised against the registry module in isolation.
  return 'const kt126StateChunks = ('+kt126StateChunkStorage.toString()+')();\n'+patched;
+}
+
+export function patchKt125StateTransfer(source){
+ const dispatch=/await changeCase\(\{[\s\S]{0,180}?caseId:\s*(\w+)\[1\],\s*kind:\s*\1\[2\],\s*input(?::\s*\w+)?\s*\}\)/g;
+ const routes=[...source.matchAll(dispatch)];
+ assert.equal(routes.length,1,'KT125 native state HTTP dispatch anchor mismatch');
+ const route=routes[0];
+ const before=source.slice(0,route.index);
+ const parser=/(let\s+(\w+);\s*try\s*\{)(\s*const\s+\w+\s*=\s*request\.body\?\.getReader\(\);)/g;
+ const matches=[...before.matchAll(parser)].filter(match=>before.length-match.index<4500);
+ assert.equal(matches.length,1,'KT125 state HTTP body parser anchor mismatch');
+ const target=matches[0];
+ const objectGuard=/if\s*\(\s*!\w+\s*\|\|\s*Array\.isArray\(\w+\)\s*\|\|\s*typeof\s+\w+\s*!==\s*["']object["']\s*\)/;
+ const tail=source.slice(target.index+target[0].length);
+ const guard=objectGuard.exec(tail);
+ assert.ok(guard&&guard.index<2200,'KT125 state HTTP object guard anchor mismatch');
+ const header='request.headers.get("Content-Type") === "application/json; profile=kt126-state-parts-v1"';
+ const next=target[1]+`\n    if (${header}) {
+      if (${route[1]}?.[2] !== "state") throw Error("Invalid state transfer route");
+      ${target[2]} = await kt126StateChunks.receive(request);
+    } else {`+target[3]+tail.slice(0,guard.index)+'}\n    '+tail.slice(guard.index);
+ const patched=source.slice(0,target.index)+next;
+ const sizeGuard=/if\s*\(\s*new TextEncoder\(\)\.encode\((\w+)\)\.length\s*>\s*900000\s*\)\s*return\s*\{\s*status:\s*413\s*\};/g;
+ const sizeMatches=[...patched.matchAll(sizeGuard)];
+ assert.equal(sizeMatches.length,1,'KT125 native state storage size anchor mismatch');
+ const journal=/kt126StateChunks\.prepare\(\w+,\s*(\w+),\s*\w+,\s*\w+,\s*(\w+)\.revision/;
+ const args=journal.exec(patched);
+ assert.ok(args,'KT125 state storage arguments missing');
+ return patched.replace(sizeGuard,(_,content)=>`if (new TextEncoder().encode(${content}).length > 900000 &&
+   !(${args[1]} === "state" && kt126StateChunks.wasTransferred(${args[2]}))) return {status:413};`);
 }

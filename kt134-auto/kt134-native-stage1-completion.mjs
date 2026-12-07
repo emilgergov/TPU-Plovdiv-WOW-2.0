@@ -3,6 +3,7 @@
  * and original upload. Writes no separate registry/number, uses native KT125
  * cookie and native case ACL on every read + write.
  */
+import {encodeKt126StateRequest} from './kt126-state-transfer.mjs';
 import {decodeKt126StoredSnapshot,encodeKt126StoredSnapshot} from './kt134-kt126-snapshot-decoder.mjs';
 import {partitionReviewText} from './kt134-merge-original-reviews.mjs';
 
@@ -146,10 +147,12 @@ export function createKt134NativeStage1Completion({nativeFetch,egFetch,egAccessT
        evidenceSource:'KT126_VERIFIED_ORIGINAL_PLUS_V26_READER',
        sourceSha256:digest,expertApproved:false}}
   };
+  const packed=await encodeKt126StoredSnapshot(state);
+  const transfer=await encodeKt126StateRequest(record.revision,packed);
   const result=await nativeFetch(new Request(target+'/state',{
    method:'POST',redirect:'manual',headers:{Cookie:cookie,Origin:NATIVE,
-    Referer:NATIVE+'/',Accept:'application/json','Content-Type':'application/json'},
-   body:JSON.stringify({revision:record.revision,state:await encodeKt126StoredSnapshot(state)})
+    Referer:NATIVE+'/',Accept:'application/json','Content-Type':transfer.contentType},
+   body:transfer.body
   }));
   if(result.status===409)fail('KT126_STAGE1_REVISION_CONFLICT');
   if([301,302,303,307,308,401,403].includes(result.status))

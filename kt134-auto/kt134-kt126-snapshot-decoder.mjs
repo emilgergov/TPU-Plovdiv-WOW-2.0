@@ -13,7 +13,7 @@ export async function encodeKt126StoredSnapshot(state){
  if(bytes<400000||typeof CompressionStream!=='function')return state;
  // The current classic client rejects larger decoded snapshots. Keep the
  // previous case revision readable until native chunk storage is available.
- if(bytes>MAX_BYTES)fail('KT126_WORKFLOW_DECOMPRESSED_TOO_LARGE');
+ if(bytes>MAX_BYTES)return state;
  const compressed=new Uint8Array(await new Response(new Blob([text]).stream()
   .pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
  let binary='';
