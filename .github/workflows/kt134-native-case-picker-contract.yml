@@ -48,7 +48,6 @@ jobs:
           import assert from 'node:assert/strict';
           import {execFileSync} from 'node:child_process';
           import {createHash} from 'node:crypto';
-          import {gzipSync} from 'node:zlib';
           import {readFileSync,writeFileSync} from 'node:fs';
           import {patchKt125ClassicStateClient,patchKt125StateRecovery,patchKt125StateStorage,patchKt125StateTransfer} from './kt134-auto/kt125-state-chunks.mjs';
           const scripts='https://api.cloudflare.com/client/v4/accounts/'+process.env.CF_ACCOUNT+'/workers/scripts/tpu-plovdiv-kt125-local-auth';
@@ -94,9 +93,12 @@ jobs:
           const changedGatewayHtml=[];
           const missingGatewayHtml=[];
           const changedGatewayStyles=[];
-          const styles=text=>[...text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)]
-            .map(match=>match[1]).join('\n');
+          const stylePattern=/<style\b[^>]*>[\s\S]*?<\/style>/gi;
+          const styleDigest=text=>sha256(JSON.stringify(text.match(stylePattern)||[]));
+          const gatewayStyleAudit={};
           const wordAndReaderChecks={};
+          const gatewaySource=readFileSync('kt134-auto/kt134-kt125-bridge-staging-worker.mjs','utf8');
+          const gatewayMainMismatches=[];
           for(const worker of [...releaseOrder,facade]){
             const result=await get(root+worker+'/deployments');
             const allocation=result.deployments[0].versions.map(({version_id,percentage})=>({version_id,percentage}));
@@ -120,6 +122,10 @@ jobs:
               if(worker!==gatewayWorker)continue;
               wordAndReaderChecks.automaticSaveRoute=main.includes('/kt134/automatic/save-word');
               wordAndReaderChecks.classicWordRoute=main.includes('institutional_word');
+              const profileLabel='Към работното табло';
+              const normalizedMain=main.replace(/\\u([\da-f]{4})/gi,(_,hex)=>String.fromCodePoint(parseInt(hex,16)));
+              if(normalizedMain.includes(profileLabel)&&!gatewaySource.includes(profileLabel))
+                gatewayMainMismatches.push(profileLabel);
               wordAndReaderChecks.archiveReadRetry=main.includes('250 * (attempt + 1)')||main.includes('250*(attempt+1)');
               wordAndReaderChecks.documentDeadlineRemoved=!/text=await withDeadline\(extractText\(unpacked,item\.name[^\n]*90000/.test(main);
               for(const module of modules.filter(m=>m.name.endsWith('.html'))){
@@ -130,22 +136,15 @@ jobs:
                   missingGatewayHtml.push(name);
                   continue;
                 }
-                if(sha256(local)!==module.sha256){
-                  changedGatewayHtml.push(name);
-                  const liveHtml=deployed.modules.find(item=>item.name===module.name);
-                  const liveText=Buffer.from(liveHtml.content_base64,'base64').toString();
-                  if(['KT134_CINEMATIC_AUTOMATIC_PREVIEW.html','KT134_CINEMATIC_DASHBOARD_PREVIEW.html'].includes(name)){
-                    let index=0;
-                    const skeleton=liveText.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,
-                      ()=>'<'+ '!--KT134_STYLE_'+index+++'-->');
-                    const content=JSON.stringify({name,id,skeleton,digest:module.sha256});
-                    const data=gzipSync(content).toString('base64').match(/.{1,3900}/g);
-                    writeFileSync(process.env.RUNNER_TEMP+'/'+name+'.style-chunks',
-                      data.map((chunk,index)=>'KT134_HTML '+name+' '+index+' '+data.length+' '+chunk).join('\n')+'\n');
-                  }
-                  if(styles(local.toString())!==styles(Buffer.from(liveHtml.content_base64,'base64').toString()))
-                    changedGatewayStyles.push(name);
-                }
+                const liveModule=deployed.modules.find(item=>item.name===module.name);
+                const liveHtml=Buffer.from(liveModule.content_base64,'base64').toString();
+                const candidateHtml=local.toString();
+                const live=styleDigest(liveHtml);
+                const candidate=styleDigest(candidateHtml);
+                gatewayStyleAudit[name]={live,candidate,exact:live===candidate,
+                  nonStyleExact:liveHtml.replace(stylePattern,'')===candidateHtml.replace(stylePattern,'')};
+                if(sha256(local)!==module.sha256)changedGatewayHtml.push(name);
+                if(live!==candidate)changedGatewayStyles.push(name);
               }
             }
           }
@@ -167,7 +166,7 @@ jobs:
           writeFileSync(process.env.RUNNER_TEMP+'/KT134_RELEASE_BASELINE.json',JSON.stringify({
             commit:process.env.GITHUB_SHA,metadataOnly:true,releaseOrder,
             rollbackOrder:[...releaseOrder].reverse(),stable,gatewayServices,bindingMismatches,
-            liveInventory,wordAndReaderChecks,changedGatewayHtml,changedGatewayStyles,missingGatewayHtml,
+            liveInventory,wordAndReaderChecks,changedGatewayHtml,changedGatewayStyles,missingGatewayHtml,gatewayStyleAudit,gatewayMainMismatches,
             kt125:{baseVersion:versions[0].version_id,
               storageCandidateSha256:sha256(candidate),recoveryCandidateSha256:sha256(recovery),
               recoveryRequiredAfterMultipartWrites:true}
@@ -175,25 +174,18 @@ jobs:
           for(const [worker,versions] of Object.entries(liveInventory))
             console.log(worker+' '+versions.map(({id,modules})=>id+' ('+modules.length+' modules)').join(', '));
           console.log('::notice::Live Word and reader contracts: '+JSON.stringify(wordAndReaderChecks));
+          console.log('::notice::KT134 style parity: '+JSON.stringify(
+            Object.fromEntries(Object.entries(gatewayStyleAudit)
+              .map(([name,{exact,nonStyleExact}])=>[name,{exact,nonStyleExact}]))));
           if(changedGatewayHtml.length||missingGatewayHtml.length)
             console.log('::warning::Review live gateway HTML before rollout: '+JSON.stringify({changedGatewayHtml,changedGatewayStyles,missingGatewayHtml}));
+          if(gatewayMainMismatches.length)
+            console.log('::warning::Live gateway presentation missing from candidate: '+gatewayMainMismatches.join(', '));
           if(bindingMismatches.length){
             console.log('::warning::Active gateway bindings to reconcile before rollout: '+bindingMismatches.join(', '));
           }
           console.log('Verified KT125 candidate and recovery syntax; captured stable Worker traffic allocations. No upload or deployment.');
           NODE
-      - name: Prepare read-only CSS transfer
-        if: github.ref_name == 'kt134-large-dossier'
-        run: |
-          cat "$RUNNER_TEMP"/*.style-chunks > "$RUNNER_TEMP/styles.ndjson"
-          test "$(wc -l < "$RUNNER_TEMP/styles.ndjson")" -le 400
-      - name: Transfer approved public styles within Actions
-        if: github.ref_name == 'kt134-large-dossier'
-        uses: actions/upload-artifact@v4
-        with:
-          name: kt134-exact-public-styles
-          path: ${{ runner.temp }}/styles.ndjson
-          if-no-files-found: error
       - name: Archive metadata without changing a branch
         uses: actions/upload-artifact@v4
         with:
@@ -202,42 +194,3 @@ jobs:
             ${{ runner.temp }}/KT134_NATIVE_CASE_PICKER_CONTRACT.json
             ${{ runner.temp }}/KT134_RELEASE_BASELINE.json
           if-no-files-found: error
-  read-public-styles:
-    if: github.ref_name == 'kt134-large-dossier'
-    needs: inspect
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: kt134-exact-public-styles
-      - name: Read public CSS group 1
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          start=$((PART*40+1))
-          end=$((start+9))
-          sed -n "${start},${end}p" styles.ndjson | sed 's/^/::notice::/'
-      - name: Read public CSS group 2
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          start=$((PART*40+11))
-          end=$((start+9))
-          sed -n "${start},${end}p" styles.ndjson | sed 's/^/::notice::/'
-      - name: Read public CSS group 3
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          start=$((PART*40+21))
-          end=$((start+9))
-          sed -n "${start},${end}p" styles.ndjson | sed 's/^/::notice::/'
-      - name: Read public CSS group 4
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          start=$((PART*40+31))
-          end=$((start+9))
-          sed -n "${start},${end}p" styles.ndjson | sed 's/^/::notice::/'

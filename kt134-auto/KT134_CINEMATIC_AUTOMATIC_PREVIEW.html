@@ -494,7 +494,10 @@ html.kt134-embedded .kt134-unified .kt134-progress-track{grid-area:bar;height:11
 html.kt134-embedded .kt134-unified .kt134-progress-foot{grid-area:status;gap:6px;min-width:0}
 @media(max-width:850px){html.kt134-embedded .kt134-unified{grid-template-columns:minmax(0,1fr)}html.kt134-embedded .kt134-unified>.unified-start{margin-top:8px}html.kt134-embedded .kt134-unified .route .node{padding:7px;height:110px}}
 @media(max-width:570px){html.kt134-embedded .kt134-unified{padding:8px}html.kt134-embedded .kt134-unified .kt134-intake-choices{grid-template-columns:minmax(0,1fr)}html.kt134-embedded .kt134-unified .route{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:0}html.kt134-embedded .kt134-unified .route::before,html.kt134-embedded .kt134-unified .route .gate::after{display:none}html.kt134-embedded .kt134-unified .route .gate{align-self:stretch;height:29px}html.kt134-embedded .kt134-unified .route .node{min-height:49px;height:auto;justify-content:center;padding:5px 30px 5px 10px}html.kt134-embedded .kt134-unified .route .node::after{top:50%;left:auto;right:9px;bottom:auto;transform:translateY(-50%)}html.kt134-embedded .kt134-unified .kt134-progress-body{grid-template-columns:47px minmax(0,1fr);gap:4px 7px;padding:7px}html.kt134-embedded .kt134-unified .kt134-progress-heading #kt134-percent{width:41px;font-size:16px}html.kt134-embedded .kt134-unified .kt134-progress-foot{flex-wrap:wrap}}
-html.kt134-embedded .kt134-unified .kt134-choice input#kt134-new-file::file-selector-button{background:#234c38!important;color:#f5e4bd!important;border-color:#ac9159!important}</style><style>/* WOW cinematic lighting · automatic process */
+html.kt134-embedded .kt134-unified .kt134-choice input#kt134-new-file::file-selector-button{background:#234c38!important;color:#f5e4bd!important;border-color:#ac9159!important}</style><script>
+if(new URLSearchParams(location.search).get('embedded')==='1')
+ document.documentElement.classList.add('kt134-embedded');
+</script><style>/* WOW cinematic lighting · automatic process */
 html.kt134-embedded .kt134-unified>.auto{border-color:#b29358;background:linear-gradient(90deg,#0b261edb 0%,#0b261eaa 30%,#0b261e55 70%,#0b261eab),linear-gradient(0deg,#0b241c 0%,#0b241c38 88%),var(--kt134-art3) center 52%/cover}
 html.kt134-embedded .kt134-unified .auto-label strong{text-shadow:0 0 14px #ce97574d}
 html.kt134-embedded .kt134-unified .route .node{border-color:#b69658;background:linear-gradient(180deg,#0b20171e 0%,#0b21184a 35%,#092219 96%),var(--art) center/cover}
@@ -521,10 +524,7 @@ html.kt134-embedded .kt134-unified .kt134-progress-heading #kt134-percent{font-s
 </style><style>/* KT134 actual current stage */
 html.kt134-embedded .kt134-unified #kt134-current-stage{flex:0 0 100%;color:#ffe3a3;font-size:clamp(15px,1.35vw,18px);line-height:1.3}
 html.kt134-embedded:has(#error:not([hidden])) #kt134-current-stage{display:none}
-</style><script>
-if(new URLSearchParams(location.search).get('embedded')==='1')
- document.documentElement.classList.add('kt134-embedded');
-</script></head><body><main>
+</style></head><body><main>
 <header class="portal-head"><div class="brand"><span class="leaf">❧</span><b>WOW · Административен пътеводител</b></div><div class="head-right">Работите като: <b>Експерт</b><a href="/auth/login?preview=cinematic" target="_top">Моят профил</a><a href="/auth/logout" class="logout">Изход</a></div></header>
 <div class="portal-intro"><h1>Административен пътеводител</h1></div>
 <section class="bar"><div class="case">
@@ -535,7 +535,7 @@ if(new URLSearchParams(location.search).get('embedded')==='1')
 <section class="kt134-choice active" id="kt134-new-intake"><label class="choice-title" for="kt134-new-file">✚ Нова преписка</label><input id="kt134-new-file" type="file" accept=".zip,.pdf,.docx" aria-label="Документи за нова преписка"><span id="kt134-new-status" class="choice-note" aria-live="polite">Изберете ZIP, PDF или DOCX до 40 MB</span><button id="kt134-new-submit" type="button" disabled hidden>Регистрирай</button></section>
 <section class="kt134-choice" id="kt134-existing-intake"><label class="choice-title" for="kt134-case-select">▣ Преписка от архива</label><select id="kt134-case-select" disabled aria-label="Изберете преписка от архива"><option value="">Зареждане…</option></select><span id="kt134-case-help" class="choice-note" aria-live="polite"></span><div class="choice-tools"><button id="kt134-refresh" type="button" hidden aria-hidden="true" tabindex="-1">Обнови архива</button><a id="kt134-login-link" href="/auth/login?preview=cinematic" target="_top">Вход</a></div></section>
 </div><div class="unified-start"><button class="primary" id="start" disabled>Стартирай автоматичния анализ</button></div><div class="stages" id="stages"></div><div class="auto"><div class="autohead"><div class="auto-label"><span>⚙</span><div><strong>Автоматичен ход</strong></div></div><span>EG Автор + независим рецензент</span></div><div class="route" id="route"></div>
-</div><div class="kt134-progress-panel"><div class="kt134-progress-body"><div class="kt134-progress-heading"><strong>Напредък на анализа</strong><strong id="kt134-percent" aria-live="polite">0%</strong></div><div class="kt134-progress-track" role="progressbar" aria-label="Напредък на анализа" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill" id="fill"></div></div><div class="kt134-progress-foot"><span class="kt134-progress-dot" aria-hidden="true">◉</span><span id="subtitle" aria-live="polite">Изберете преписка и стартирайте анализа</span><span id="kt134-elapsed" class="kt134-elapsed">—</span></div></div></div></div>
+</div><div class="kt134-progress-panel"><div class="kt134-progress-body"><div class="kt134-progress-heading"><strong>Напредък на анализа</strong><strong id="kt134-percent" aria-live="polite">0%</strong></div><div class="kt134-progress-track" role="progressbar" aria-label="Напредък на анализа" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill" id="fill"></div></div><div class="kt134-progress-foot"><span class="kt134-progress-dot" aria-hidden="true">◉</span><strong id="kt134-current-stage" hidden></strong><span id="subtitle" aria-live="polite">Качете файл или изберете преписка от архива.</span><span id="kt134-elapsed" class="kt134-elapsed">—</span></div></div></div></div>
 
 <div id="error" role="alert" class="error" hidden></div>
 <p class="note">Проектът подлежи на окончателно одобрение от експерта.</p>
@@ -569,7 +569,11 @@ function showElapsed(started,status=''){
  const remainder=String(seconds%60).padStart(2,'0');
  el('kt134-elapsed').textContent=(status?status+' · ':'')+'Изтекло време '+minutes+':'+remainder;
 }
-function render(n){tiles.forEach((x,i)=>x.className='stage '+(i<n?'done':i===n?'active':''));nodes.forEach((x,i)=>x.className='node '+(i<n?'done':i===n?'active':''));const pct=n*20;el('fill').style.width=pct+'%';el('kt134-percent').textContent=pct+'%';document.querySelector('.kt134-progress-track').setAttribute('aria-valuenow',String(pct));document.querySelector('.kt134-progress-track').classList.remove('waiting');}
+function render(n){
+ const current=el('kt134-current-stage');
+ current.hidden=n<1||n>=labels.length;
+ current.textContent=current.hidden?'':'Етап '+(n+1)+' от '+labels.length+' · '+labels[n];
+ tiles.forEach((x,i)=>x.className='stage '+(i<n?'done':i===n?'active':''));nodes.forEach((x,i)=>x.className='node '+(i<n?'done':i===n?'active':''));const pct=n*20;el('fill').style.width=pct+'%';el('kt134-percent').textContent=pct+'%';document.querySelector('.kt134-progress-track').setAttribute('aria-valuenow',String(pct));document.querySelector('.kt134-progress-track').classList.remove('waiting');}
 function realE1Progress(pct,label){
  const v=Math.max(0,Math.min(19,Math.round(pct)));
  el('fill').style.width=v+'%';el('kt134-percent').textContent=v+'%';
@@ -638,8 +642,8 @@ async function loadAccessibleCases(){
   caseRows.forEach(c=>selector.append(textOption(c.caseId,rowLabel(c))));
   selector.disabled=!caseRows.length;
   el('subtitle').textContent=caseRows.length?
-    'Заредени '+caseRows.length+' достъпни преписки. Изберете една.':
-    'Няма достъпни преписки за този профил.';
+    "Качете файл или изберете преписка от архива.":
+    'Качете файл за нова преписка. В архива няма достъпни преписки.';
   el('kt134-case-help').textContent=caseRows.length?
     '':
     'Няма преписки в архива.';
@@ -830,7 +834,7 @@ el('kt134-clear-screen').addEventListener('click',()=>{
  el('review').textContent='';el('doc-title').textContent='';
  el('draft').textContent='';
  el('error').hidden=true;el('error').textContent='';
- el('subtitle').textContent='Изберете нова преписка или преписка от архива.';
+ el('subtitle').textContent='Качете файл или изберете преписка от архива.';
  setIntakeMode('new');
  const url=new URL(location.href);url.searchParams.delete('caseId');
  history.replaceState(null,'',url.pathname+url.search);
