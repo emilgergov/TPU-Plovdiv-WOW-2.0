@@ -2,7 +2,7 @@ name: KT134 stable checkpoint capture
 on:
   push:
     branches: [kt134-stable-checkpoint]
-    paths: ['.github/workflows/kt134-stable-checkpoint.yml', 'checkpoints/kt134-2026-12-07/capture.mjs']
+    paths: ['.github/workflows/kt134-stable-checkpoint.yml', 'checkpoints/kt134-2026-12-07/capture.mjs', 'checkpoints/kt134-2026-12-07/data.mjs']
 permissions:
   contents: read
 jobs:

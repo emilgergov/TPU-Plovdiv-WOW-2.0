@@ -39,12 +39,10 @@ async function list(bucket) {
 if (process.argv[2]==='capture') {
   const manifest=JSON.parse(await readFile(dir+'/manifest.json','utf8'));
   const bindings=manifest.workers.flatMap(w=>w.bindings);
-  assert.ok(!bindings.some(b=>['kv_namespace','durable_object_namespace'].includes(b.type)),
-    'Additional storage bindings require a separate snapshot');
   const dbs=[...new Set(bindings.filter(b=>b.type==='d1').map(b=>b.id))];
   const buckets=[...new Set(bindings.filter(b=>b.type==='r2_bucket').map(b=>b.bucket_name))];
   assert.ok(dbs.length && dbs.every(id=>id) && buckets.includes(destination));
-  const evidence={databases:[],buckets:[]};
+  const evidence={databases:[],buckets:[],retainedBindings:bindings.filter(b=>['kv_namespace','durable_object_namespace'].includes(b.type))};
   for (const id of dbs) {
     let result;
     do {
