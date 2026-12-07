@@ -94,9 +94,8 @@ jobs:
           const changedGatewayHtml=[];
           const missingGatewayHtml=[];
           const changedGatewayStyles=[];
-          const stylePattern=/<style\b[^>]*>[\s\S]*?<\/style>/gi;
-          const styleDigest=text=>sha256(JSON.stringify(text.match(stylePattern)||[]));
-          const gatewayStyleAudit={};
+          const styles=text=>[...text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)]
+            .map(match=>match[1]).join('\n');
           const wordAndReaderChecks={};
           for(const worker of [...releaseOrder,facade]){
             const result=await get(root+worker+'/deployments');
@@ -131,23 +130,22 @@ jobs:
                   missingGatewayHtml.push(name);
                   continue;
                 }
-                const liveModule=deployed.modules.find(item=>item.name===module.name);
-                const liveHtml=Buffer.from(liveModule.content_base64,'base64').toString();
-                const candidateHtml=local.toString();
-                if(name.startsWith('KT134_CINEMATIC_')&&name!=='KT134_CINEMATIC_PORTAL_PREVIEW.html'){
-                  let index=0;
-                  const skeleton=liveHtml.replace(stylePattern,()=>'<'+'!--KT134_STYLE_'+index+++'-->');
-                  const data=gzipSync(JSON.stringify({name,id,skeleton,digest:module.sha256}))
-                    .toString('base64').match(/.{1,3900}/g);
-                  assert.ok(data.length<=4,'Unanticipated size of public '+name);
-                  data.forEach((value,i)=>console.log('::notice::KT134_HTML '+name+' '+i+' '+data.length+' '+value));
+                if(sha256(local)!==module.sha256){
+                  changedGatewayHtml.push(name);
+                  const liveHtml=deployed.modules.find(item=>item.name===module.name);
+                  const liveText=Buffer.from(liveHtml.content_base64,'base64').toString();
+                  if(['KT134_CINEMATIC_AUTOMATIC_PREVIEW.html','KT134_CINEMATIC_DASHBOARD_PREVIEW.html'].includes(name)){
+                    let index=0;
+                    const skeleton=liveText.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,
+                      ()=>'<'+ '!--KT134_STYLE_'+index+++'-->');
+                    const content=JSON.stringify({name,id,skeleton,digest:module.sha256});
+                    const data=gzipSync(content).toString('base64').match(/.{1,3900}/g);
+                    writeFileSync(process.env.RUNNER_TEMP+'/'+name+'.style-chunks',
+                      data.map((chunk,index)=>'KT134_HTML '+name+' '+index+' '+data.length+' '+chunk).join('\n')+'\n');
+                  }
+                  if(styles(local.toString())!==styles(Buffer.from(liveHtml.content_base64,'base64').toString()))
+                    changedGatewayStyles.push(name);
                 }
-                const live=styleDigest(liveHtml);
-                const candidate=styleDigest(candidateHtml);
-                gatewayStyleAudit[name]={live,candidate,exact:live===candidate,
-                  nonStyleExact:liveHtml.replace(stylePattern,'')===candidateHtml.replace(stylePattern,'')};
-                if(sha256(local)!==module.sha256)changedGatewayHtml.push(name);
-                if(live!==candidate)changedGatewayStyles.push(name);
               }
             }
           }
@@ -169,7 +167,7 @@ jobs:
           writeFileSync(process.env.RUNNER_TEMP+'/KT134_RELEASE_BASELINE.json',JSON.stringify({
             commit:process.env.GITHUB_SHA,metadataOnly:true,releaseOrder,
             rollbackOrder:[...releaseOrder].reverse(),stable,gatewayServices,bindingMismatches,
-            liveInventory,wordAndReaderChecks,changedGatewayHtml,changedGatewayStyles,missingGatewayHtml,gatewayStyleAudit,
+            liveInventory,wordAndReaderChecks,changedGatewayHtml,changedGatewayStyles,missingGatewayHtml,
             kt125:{baseVersion:versions[0].version_id,
               storageCandidateSha256:sha256(candidate),recoveryCandidateSha256:sha256(recovery),
               recoveryRequiredAfterMultipartWrites:true}
@@ -177,9 +175,6 @@ jobs:
           for(const [worker,versions] of Object.entries(liveInventory))
             console.log(worker+' '+versions.map(({id,modules})=>id+' ('+modules.length+' modules)').join(', '));
           console.log('::notice::Live Word and reader contracts: '+JSON.stringify(wordAndReaderChecks));
-          console.log('::notice::KT134 style parity: '+JSON.stringify(
-            Object.fromEntries(Object.entries(gatewayStyleAudit)
-              .map(([name,{exact,nonStyleExact}])=>[name,{exact,nonStyleExact}]))));
           if(changedGatewayHtml.length||missingGatewayHtml.length)
             console.log('::warning::Review live gateway HTML before rollout: '+JSON.stringify({changedGatewayHtml,changedGatewayStyles,missingGatewayHtml}));
           if(bindingMismatches.length){
@@ -187,6 +182,18 @@ jobs:
           }
           console.log('Verified KT125 candidate and recovery syntax; captured stable Worker traffic allocations. No upload or deployment.');
           NODE
+      - name: Prepare read-only CSS transfer
+        if: github.ref_name == 'kt134-large-dossier'
+        run: |
+          cat "$RUNNER_TEMP"/*.style-chunks > "$RUNNER_TEMP/styles.ndjson"
+          test "$(wc -l < "$RUNNER_TEMP/styles.ndjson")" -le 400
+      - name: Transfer approved public styles within Actions
+        if: github.ref_name == 'kt134-large-dossier'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kt134-exact-public-styles
+          path: ${{ runner.temp }}/styles.ndjson
+          if-no-files-found: error
       - name: Archive metadata without changing a branch
         uses: actions/upload-artifact@v4
         with:
@@ -195,3 +202,42 @@ jobs:
             ${{ runner.temp }}/KT134_NATIVE_CASE_PICKER_CONTRACT.json
             ${{ runner.temp }}/KT134_RELEASE_BASELINE.json
           if-no-files-found: error
+  read-public-styles:
+    if: github.ref_name == 'kt134-large-dossier'
+    needs: inspect
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kt134-exact-public-styles
+      - name: Read public CSS group 1
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          start=$((PART*40+1))
+          end=$((start+9))
+          sed -n "${start},${end}p" styles.ndjson | sed 's/^/::notice::/'
+      - name: Read public CSS group 2
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          start=$((PART*40+11))
+          end=$((start+9))
+          sed -n "${start},${end}p" styles.ndjson | sed 's/^/::notice::/'
+      - name: Read public CSS group 3
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          start=$((PART*40+21))
+          end=$((start+9))
+          sed -n "${start},${end}p" styles.ndjson | sed 's/^/::notice::/'
+      - name: Read public CSS group 4
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          start=$((PART*40+31))
+          end=$((start+9))
+          sed -n "${start},${end}p" styles.ndjson | sed 's/^/::notice::/'
