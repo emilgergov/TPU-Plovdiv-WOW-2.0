@@ -102,7 +102,9 @@ function updateCaseInput(action){
 }
 function entered(){
  if(mode==='free')return;
- updateCaseInput(()=>root.KT80HandoffConfirmedParcels?.());
+ const atGate=root.KT80WorkflowState?.normativeGate?.decision==='REQUIRED'&&
+  !$('kt80ParcelInput')?.value.trim();
+ updateCaseInput(()=>root.KT80HandoffConfirmedParcels?.({atGate}));
  const l=legal();banner.hidden=!!root.KT80WorkflowState?.normativeGate?.expertConfirmed;headline.textContent=l.title;basis.textContent=l.message;
  task.textContent='Пространствена задача: '+(validIds().length?'автоматичен имотен ГИС анализ и проверка по ЗЗ/ЗТ.':'контекстно установяване на местоположението и подготовка на уточняване при съществена липса.');
  const k=l.subject+'|'+l.scope;

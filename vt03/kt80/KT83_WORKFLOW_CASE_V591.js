@@ -124,11 +124,11 @@ async function process(){
   say('Не успяхме да прочетем преписката. Можете да продължите с ръчно въвеждане.');
  }finally{root.KT80Busy?.finish(workId);if(isCurrent()){$('kt80ProcessFile').disabled=false;state.abort=null}}
 }
-function handoffConfirmedParcels(){
+function handoffConfirmedParcels({atGate=false}={}){
  const confirmed=state.subjectConfirmed,input=$('kt80ParcelInput');
  const normalize=root.V26ParcelEditor?.normalize;
  if(!input||!normalize||confirmed?.expertConfirmed!==true||confirmed.scopeConfirmed!==true||
-    Array.isArray(confirmed.parcelIds))return;
+    (!atGate&&Array.isArray(confirmed.parcelIds)))return;
  const accepted=value=>{
   const parsed=normalize(value);
   return !parsed.invalid.length&&!parsed.uncertain.length?parsed.ids:[];

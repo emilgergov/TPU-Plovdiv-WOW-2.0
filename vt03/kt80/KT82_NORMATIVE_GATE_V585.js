@@ -37,29 +37,104 @@ function init(){
  style.textContent += "\n /* KT83 acceptance: visually harmonized decision dialog; no change to logic/fields. */\n .kt82-normative-gate{\n   width:min(540px,calc(100vw - 28px));max-height:min(84vh,720px);\n   border:1px solid #bba16d;border-left:3px solid #dabb79;\n   border-radius:12px;background:#14382b;color:#f5edd4;\n   box-shadow:0 18px 65px #04140fb8;\n   font:400 15px/1.48 \"Segoe UI\",Arial,sans-serif;\n }\n .kt82-normative-gate::backdrop{background:#04160fbb;backdrop-filter:blur(2px)}\n .kt82-normative-gate .kt82-gate-content{padding:22px 25px}\n .kt82-normative-gate .kt82-gate-label{\n   color:#dfc17f!important;font:700 11px/1.3 \"Segoe UI\",Arial,sans-serif!important;\n   letter-spacing:.035em;margin-bottom:5px\n }\n .kt82-normative-gate .kt82-gate-head h2{\n   color:#f4d390!important;font:700 21px/1.25 \"Segoe UI\",Arial,sans-serif!important;\n   margin:0 0 8px\n }\n .kt82-normative-gate .kt82-gate-intro{\n   color:#d4e1d3!important;font:400 14px/1.45 \"Segoe UI\",Arial,sans-serif!important;\n   margin:0 0 14px\n }\n .kt82-normative-gate .kt82-gate-body{\n   border-top:1px solid #52705b;padding-top:12px\n }\n .kt82-normative-gate .kt82-gate-pair{\n   padding:9px 12px;margin-bottom:8px;background:#204838;\n   border:1px solid #426d51;border-radius:8px\n }\n .kt82-normative-gate .kt82-gate-pair strong,\n .kt82-normative-gate .kt82-gate-choice-label{\n   color:#f0d396!important;font:700 13px/1.4 \"Segoe UI\",Arial,sans-serif!important\n }\n .kt82-normative-gate .kt82-gate-pair p{\n   color:#ecf2e7!important;font:400 14px/1.45 \"Segoe UI\",Arial,sans-serif!important;\n   margin:3px 0 0\n }\n .kt82-normative-gate .kt82-gate-choice-label{margin:13px 0 7px}\n .kt82-normative-gate #kt82GateChoice{\n   width:100%;height:auto;min-height:48px;padding:11px 13px;\n   border-radius:8px;border:1px solid #e6c681;background:#e0bc70;\n   color:#183a2c;font:700 14px/1.4 \"Segoe UI\",Arial,sans-serif;\n   cursor:pointer\n }\n .kt82-normative-gate #kt82GateChoice:focus-visible{\n   outline:3px solid #f1e4b0;outline-offset:2px\n }\n .kt82-normative-gate .kt82-gate-note{\n   color:#cbdfce!important;font:400 13px/1.45 \"Segoe UI\",Arial,sans-serif!important;\n   margin:11px 0 0\n }\n .kt82-normative-gate .kt82-gate-actions{margin-top:16px;gap:9px}\n .kt82-normative-gate .kt82-gate-actions button{\n   min-height:43px;padding:10px 15px;border-radius:8px;\n   font:700 14px/1.25 \"Segoe UI\",Arial,sans-serif\n }\n .kt82-normative-gate #kt82GateCancel{\n   color:#f3e9cf;background:#264c3b;border:1px solid #7e9983\n }\n .kt82-normative-gate #kt82GateConfirm{\n   color:#17392b;background:#dfbd77;border:1px solid #e9ce99\n }\n .kt82-normative-gate .kt82-gate-actions button:focus-visible{\n   outline:3px solid #f1e4b0;outline-offset:2px\n }\n @media(max-width:500px){\n   .kt82-normative-gate .kt82-gate-content{padding:16px}\n   .kt82-normative-gate .kt82-gate-actions{display:grid;grid-template-columns:1fr}\n }\n";
  document.head.append(style);
  const choice=$('kt82GateChoice'),proposal=$('kt82GateProposal'),reason=$('kt82GateReason'),note=$('kt82GateNote'),confirm=$('kt82GateConfirm');
- let suggestion=null,opening=false;
+ const activity=document.createElement('div');
+ activity.className='kt134-gate-activity';activity.hidden=true;activity.setAttribute('role','status');
+ const pulse=document.createElement('span');pulse.className='kt134-gate-pulse';pulse.setAttribute('aria-hidden','true');
+ const message=document.createElement('span');message.textContent='ЕГ Авторът анализира предмета и обхвата и изготвя мотивирано предложение…';
+ const elapsed=document.createElement('time');elapsed.setAttribute('aria-label','Изтекло време');
+ activity.append(pulse,message,elapsed);
+ proposal.parentElement.after(activity);
+ style.textContent+=`
+ .kt134-gate-activity:not([hidden]){display:flex;align-items:center;gap:10px;padding:10px 0;color:#f4d390}
+ .kt134-gate-pulse{width:14px;height:14px;flex:none;border:2px solid #bba16d55;border-top-color:#e0bc70;border-radius:50%;animation:kt134-gate-spin .9s linear infinite}
+ .kt134-gate-activity time{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap;color:#ffe4a8}
+ @keyframes kt134-gate-spin{to{transform:rotate(360deg)}}
+ @media(prefers-reduced-motion:reduce){.kt134-gate-pulse{animation:none;border-color:#e0bc70}}
+ `;
+ let suggestion=null,pending=null,elapsedTimer=null,manualChoice=false,syncingChoice=false;
+ function selectDecision(decision){
+  syncingChoice=true;
+  try{choice.value=decision;choice.dispatchEvent(new Event('change',{bubbles:true}));}
+  finally{syncingChoice=false;}
+ }
+ function stopActivity(){
+  clearInterval(elapsedTimer);elapsedTimer=null;activity.hidden=true;confirm.disabled=false;
+ }
+ function cancelRequest(){
+  pending?.abort();pending=null;stopActivity();
+ }
+ function eglError(status){
+  return ({400:'Проверете потвърдените предмет и обхват.',401:'Сесията е изтекла. Влезте отново.',
+   403:'Няма разрешение за заявката по тази преписка.',413:'Заявката надхвърля допустимия размер на услугата.',
+   422:'ЕГ върна невалидно предложение.',429:'Лимитът на ЕГ е временно достигнат.',
+   502:'Връзката с доставчика на ЕГ е прекъсната.',503:'Услугата на ЕГ временно е недостъпна.',
+   504:'ЕГ не върна отговор в рамките на съществуващия срок.'})[status]||
+   'Заявката към ЕГ завърши с HTTP '+status+'.';
+ }
+ async function requestSuggestion(){
+  cancelRequest();
+  const controller=new AbortController();pending=controller;
+  const confirmed=state().subjectConfirmed;
+  const payload={task:'kt134_spatial_orientation',subject:subject(),scope:scope(),parcelIds:confirmed.parcelIds||[]};
+  const record=root.KT126Registry?.current?.();
+  const headers={'Content-Type':'application/json'};
+  if(record?.case_id&&Number.isSafeInteger(record.revision)){
+   headers['X-KT126-Case']=record.case_id;headers['X-KT126-Revision']=String(record.revision);
+  }
+  const start=performance.now();
+  const tick=()=>{
+   const seconds=Math.floor((performance.now()-start)/1000);
+   elapsed.textContent=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+  };
+  tick();activity.hidden=false;confirm.disabled=true;
+  elapsedTimer=setInterval(tick,1000);
+  proposal.textContent='Изчаква се предложение от ЕГ.';reason.textContent='';
+  try{
+   const response=await root.fetch('/kt126/author/scope-improve',{method:'POST',credentials:'same-origin',
+    headers,body:JSON.stringify(payload),signal:controller.signal});
+   if(pending!==controller||state()?.subjectConfirmed!==confirmed)return;
+   if(!response.ok)throw Error(eglError(response.status));
+   const result=await response.json();
+   if(pending!==controller||state()?.subjectConfirmed!==confirmed)return;
+   if(!['REQUIRED','NOT_REQUIRED'].includes(result.decision)||typeof result.reason!=='string'||
+      result.spatialVerification!=='NOT_PERFORMED')throw Error('ЕГ върна невалидно предложение за ГИС.');
+   suggestion={decision:result.decision,reason:result.reason,
+    caveat:'Пресичанията остават неустановени до удостоверена ГИС проверка.'};
+   proposal.textContent=result.decision==='REQUIRED'?'ЕГ предлага ГИС анализ.':'ЕГ предлага документален преглед.';
+   reason.textContent=result.reason;note.textContent=suggestion.caveat;
+   if(!manualChoice)selectDecision(suggestion.decision);
+  }catch(error){
+   if(pending!==controller)return;
+   proposal.textContent='Предложението от ЕГ не е получено.';
+   reason.textContent=error instanceof TypeError?'Няма връзка с услугата на ЕГ.':error.message;
+   note.textContent='Можете да изберете маршрут като експерт. Пресичанията не са установени.';
+  }finally{
+   if(pending===controller){pending=null;stopActivity();}
+  }
+ }
  const subject=()=>normalize($('kt80SubjectText')?.value);
  const scope=()=>normalize($('kt80ScopeText')?.value);
  function open(){
   if(!state()?.subjectConfirmed)return false;
-  suggestion=evaluate(subject(),scope());choice.value=suggestion.decision;
-  proposal.textContent=suggestion.decision==='REQUIRED'?'ГИС анализът е необходим.':'ГИС анализът не е необходим.';
-  reason.textContent=suggestion.reason;
-  note.textContent=suggestion.caveat;
-  opening=true;
-  if(!dialog.open){try{dialog.showModal()}catch(e){dialog.setAttribute('open','')}} 
-  opening=false;return true;
+  root.KT80HandoffConfirmedParcels?.();
+  suggestion=evaluate(subject(),scope());manualChoice=false;selectDecision(suggestion.decision);
+  note.textContent='Пресичанията остават неустановени до удостоверена ГИС проверка.';
+  if(!dialog.open){try{dialog.showModal()}catch(e){dialog.setAttribute('open','')}}
+  void requestSuggestion();
+  return true;
  }
- function close(){if(dialog.open){try{dialog.close()}catch(e){dialog.removeAttribute('open')}}}
+ function close(){cancelRequest();if(dialog.open){try{dialog.close()}catch(e){dialog.removeAttribute('open')}}}
  choice.addEventListener('change',()=>{
+  if(syncingChoice)return;
+  manualChoice=true;
   const overridden=choice.value!==suggestion?.decision;
   note.textContent=(overridden?'Експертна корекция на предложението. ':'')+
    (choice.value==='REQUIRED'?'ГИС MASTER се изпълнява в етап №3. Независимият ГИС №15 остава достъпен.':'Пространственият анализ не е необходим за текущия правен въпрос; преминаване към етап №4 без изискване за PDF1.');
  });
  $('kt82GateCancel').addEventListener('click',close);
- dialog.addEventListener('cancel',()=>{});
+ dialog.addEventListener('cancel',cancelRequest);
  confirm.addEventListener('click',()=>{
-  const st=state();if(!st?.subjectConfirmed||!suggestion)return;
+  const st=state();if(!st?.subjectConfirmed||!suggestion||pending)return;
   const picked=choice.value==='NOT_REQUIRED'?'NOT_REQUIRED':'REQUIRED';
   const item=Object.freeze({decision:picked,proposed:suggestion.decision,
     expertConfirmed:true,expertOverride:picked!==suggestion.decision,
@@ -70,9 +145,11 @@ function init(){
   else st.parcelsConfirmed=null;
   st.lawConfirmed=null;st.routeConfirmed=null;st.activeRoute=null;
   const law=$('kt80LawConfirmed');if(law)law.checked=false;
+  if(picked==='REQUIRED')root.KT80HandoffConfirmedParcels?.({atGate:true});
   close();root.KT80WorkflowGo(picked==='REQUIRED'?3:4);
  });
  function invalidate(){
+  cancelRequest();
   const st=state();if(!st)return;
   st.normativeGate=null;
   if(st.parcelsConfirmed?.mode==='GIS_NOT_REQUIRED')st.parcelsConfirmed=null;

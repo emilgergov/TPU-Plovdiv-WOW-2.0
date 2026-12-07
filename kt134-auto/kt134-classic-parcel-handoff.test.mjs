@@ -5,13 +5,17 @@ import {JSDOM} from 'jsdom';
 import {collectStageEvidence,verifyStageEvidence} from '../vt03/kt80/integration/kt95-stage-evidence-handoff.mjs';
 
 const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
+const tick=()=>new Promise(setImmediate);
 const ids=Array.from({length:6},(_,index)=>'47295.66.'+(237+index));
 async function workbench(){
- const html=await read('vt03/kt80/KT134_PANEL15_VISUAL_TEST.html');
+ const html=await read('vt03/kt80/KT83_VT02_P1_P6_VISUAL_TEST.html');
  const {window}=new JSDOM(html,{runScripts:'outside-only'});
  const doc=window.document;
  if(doc.readyState==='loading')await new Promise(resolve=>doc.addEventListener('DOMContentLoaded',resolve,{once:true}));
  const $=id=>doc.getElementById(id);
+ window.fetch=async()=>Response.json({decision:'REQUIRED',reason:'Предложение за ГИС проверка.',
+  spatialVerification:'NOT_PERFORMED'});
+
  window.KT80KT53={validate:()=>({ok:true,scope:$('kt80ScopeText').value,expertConfirmed:true})};
  window.KT80DashboardOpenStage=step=>doc.dispatchEvent(new window.CustomEvent('kt80:stage-open',{detail:{step}}));
  for(const asset of [
@@ -66,6 +70,9 @@ test('confirmed six-site scope opens GIS once, gates PDF1 on six verified result
  }};
  stage2('Инвестиционно предложение в поземлени имоти',ids.join(', '));
  assert.deepEqual([...state.subjectConfirmed.parcelIds],ids);
+ $('kt80ParcelInput').value='';
+ state.subjectConfirmed.parcelIds=[];
+ await tick();
  $('kt82GateChoice').value='REQUIRED';
  $('kt82GateConfirm').click();
  assert.deepEqual(cadastre,[ids]);
@@ -87,6 +94,7 @@ test('mentioned, former and neighbouring parcels do not eliminate the context wo
  let started=0;
  $('kt80FindParcels').addEventListener('click',()=>started++);
  stage2('Преглед на местоположението','Справка за предишен '+ids[0]+' и съседен '+ids[1]);
+ await tick();
  $('kt82GateChoice').value='REQUIRED';
  $('kt82GateConfirm').click();
  assert.equal($('kt80ParcelInput').value,'');
@@ -103,4 +111,58 @@ test('archive handoff respects a manually selected valid parcel',async t=>{
  window.KT80HandoffConfirmedParcels();
  assert.equal($('kt80ParcelInput').value,'47295.66.245');
  assert.deepEqual([...state.subjectConfirmed.parcelIds],['47295.66.245']);
+});
+
+test('actual classic entry shows elapsed EG activity, preserves the expert override and reports technical failure',async t=>{
+ const {window,doc,$,state,stage2}=await workbench();
+ t.after(()=>window.close());
+ let deliver,called=false;
+ window.fetch=(url,options)=>{
+  called=true;
+  assert.equal(url,'/kt126/author/scope-improve');
+  assert.equal(options.credentials,'same-origin');
+  assert.equal(doc.querySelector('.kt134-gate-activity').hidden,false);
+  assert.deepEqual(JSON.parse(options.body).parcelIds,ids);
+  return new Promise(resolve=>{deliver=resolve;});
+ };
+ stage2('Инвестиционно предложение',ids.join(', '));
+ assert.ok(called);
+ assert.equal($('kt82GateConfirm').disabled,true);
+ assert.match(doc.querySelector('.kt134-gate-activity').textContent,/ЕГ Авторът анализира предмета и обхвата/u);
+ assert.equal(doc.querySelector('.kt134-gate-activity time').textContent,'00:00');
+ await new Promise(resolve=>window.setTimeout(resolve,1100));
+ assert.match(doc.querySelector('.kt134-gate-activity time').textContent,/^00:0[1-9]$/);
+ $('kt82GateChoice').value='NOT_REQUIRED';
+ $('kt82GateChoice').dispatchEvent(new window.Event('change'));
+ deliver(Response.json({decision:'REQUIRED',reason:'Относим пространствен въпрос.',spatialVerification:'NOT_PERFORMED'}));
+ await tick();
+ assert.equal(doc.querySelector('.kt134-gate-activity').hidden,true);
+ assert.equal($('kt82GateChoice').value,'NOT_REQUIRED');
+ assert.match($('kt82GateReason').textContent,/Относим пространствен въпрос/u);
+ $('kt82GateConfirm').click();
+ assert.equal(state.step,4);
+ assert.equal(state.normativeGate.expertOverride,true);
+ window.fetch=async()=>Response.json({}, {status:504});
+ stage2('Инвестиционно предложение',ids.join(', '));
+ await tick();
+ assert.match($('kt82GateReason').textContent,/не върна отговор/u);
+ assert.equal($('kt82GateConfirm').disabled,false);
+});
+
+test('EG orientation returns only advisory reasons and never asserts spatial findings',async t=>{
+ const {default:worker}=await import('../cloudflare/ai-author-v27/src/worker.js');
+ t.mock.method(globalThis,'fetch',async (_url,opts)=>{
+  const data=JSON.parse(opts.body);
+  assert.match(data.input[0].content,/Не приемай, че има или няма пресичане/u);
+  return Response.json({output:[{content:[{type:'output_text',text:'{"basis":"DOCUMENTARY_ONLY","intersection":"does not intersect"}'}]}]});
+ });
+ const response=await worker.fetch(new Request('https://eg.invalid/scope-improve',{method:'POST',
+  headers:{Authorization:'Bearer synthetic','Content-Type':'application/json'},
+  body:JSON.stringify({task:'kt134_spatial_orientation',subject:'Предмет',scope:'Обхват',parcelIds:ids})
+ }),{OPENAI_API_KEY:'synthetic',AI_AUTHOR_ACCESS_TOKEN:'synthetic'});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.spatialVerification,'NOT_PERFORMED');
+ assert.equal(data.expertAcceptanceRequired,true);
+ assert.doesNotMatch(JSON.stringify(data),/does not intersect/u);
 });
