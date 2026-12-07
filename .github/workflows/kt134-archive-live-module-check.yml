@@ -1,7 +1,7 @@
 name: Verify the deployed archive handler references
 on:
   push:
-    branches: [work/kt134-explicit-stage5-action, work/kt134-original-read-diagnose]
+    branches: [work/kt134-explicit-stage5-action]
     paths: ['.github/workflows/kt134-archive-live-module-check.yml']
 permissions:
   contents: read
@@ -27,56 +27,18 @@ jobs:
            return Buffer.from(version.modules.find(m=>m.name===version.main_module).content_base64,'base64').toString();
           }
           const [native,automatic]=await Promise.all(['tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt134-test'].map(worker));
-          const classic=await worker('kt133-tpu-plovdiv-kt125-local-auth');
-          for(const [name,source] of Object.entries({native,automatic,classic})){
-            const patterns=['X-KT126-Read-Count','X-KT126-Part-Count','getSourcePartRange','readOriginal',
-              'KT126_ORIGINAL_READ_FAILED','rangeHeader','getSourcePart(args','searchParams.get("count")'];
-            const summary=Object.fromEntries(patterns.map(key=>[key,source.split(key).length-1]));
-            console.log('::notice::KT126 '+name+' '+JSON.stringify(summary));
-          }
-          for(const key of ['X-KT126-Read-Count','X-KT126-Part-Count','const CHUNK']){
-            const i=native.indexOf(key);
-            if(i>=0)console.log('::notice::KT126_NATIVE '+JSON.stringify(native.slice(i-280,i+440)));
-          }
-          for(const [name,source] of Object.entries({native,classic})){
-            const offset=source.indexOf('const meta = fileInfo.file, parts');
-            console.log('::notice::KT126_CLIENT '+name+' '+JSON.stringify(
-              offset<0?null:source.slice(offset,offset+1600)));
-          }
-          const settings=await get('scripts/tpu-plovdiv-kt125-local-auth/settings');
-          const db=settings.bindings.find(binding=>binding.name==='KT125_DB');
-          if(db?.id){
-            const r=await fetch('https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/d1/database/'+db.id+'/query',{
-              method:'POST',headers:{Authorization:'Bearer '+process.env.CF_TOKEN,'Content-Type':'application/json'},
-              body:JSON.stringify({sql:`SELECT f.size,f.parts,f.complete,
-               count(c.part) AS stored_parts,sum(length(c.bytes)) AS stored_bytes,min(c.part) AS first_part,max(c.part) AS last_part
-               FROM kt126_registry r JOIN kt126_files f ON r.case_id=f.case_id
-               LEFT JOIN kt126_chunks c ON c.case_id=f.case_id AND c.source_id=f.source_id
-               WHERE r.internal_number=? AND f.source_id='original' GROUP BY f.case_id,f.source_id`,params:['EG-2026-000025']})
-            });
-            const payload=await r.json();
-            console.log('::notice::KT126_CASE_METADATA '+JSON.stringify({http:r.status,result:payload.result?.[0]?.results,
-              errors:payload.errors?.map(e=>e.code)}));
-          }
-          const summaries=await Promise.all(['tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt134-test'].map(async name=>{
-            const settings=await get('scripts/'+name+'/settings');
-            return {name,observability:settings.observability??null,limits:settings.limits??null};
-          }));
-          console.log('::notice::KT126_LOG_SETTINGS '+JSON.stringify(summaries));
-          const query=`query WorkerOutcomes($account:String!,$start:Time!,$end:Time!){
-           viewer{accounts(filter:{accountTag:$account}){
-            workersInvocationsAdaptive(limit:150,filter:{datetime_geq:$start,datetime_leq:$end,
-             scriptName_in:["tpu-plovdiv-kt134-test","tpu-plovdiv-kt125-local-auth","tpu-plovdiv-kt134-eg-test"]}){
-              dimensions{scriptName status} sum{requests errors}
-            }
-           }}
-          }`;
-          const metrics=await fetch('https://api.cloudflare.com/client/v4/graphql',{
-            method:'POST',headers:{Authorization:'Bearer '+process.env.CF_TOKEN,'Content-Type':'application/json'},
-            body:JSON.stringify({query,variables:{account:'90df5489417e4b53179a852c446aeed1',
-              start:'2026-12-07T12:38:40Z',end:new Date().toISOString()}})
-          });
-          const payload=await metrics.json();
-          console.log('::notice::KT126_OUTCOMES '+JSON.stringify({http:metrics.status,errors:payload.errors?.map(e=>e.message),
-            rows:payload.data?.viewer?.accounts?.[0]?.workersInvocationsAdaptive}));
+          const helper=native.match(/^async function getSourcePartRange\([\s\S]*?^\}/m)?.[0];
+          assert.ok(helper,'Range helper missing');
+          const original=native.match(/^async function getSourcePart\([\s\S]*?^\}/m)?.[0];
+          assert.ok(original,'Single-part helper missing');
+          const identifier=original.match(/\.bind\(args\.caseId,\s*(\w+)\(args\),\s*part\)/)?.[1];
+          console.log('Native single-part source helper identifier:',identifier,'range references same helper:',Boolean(identifier&&helper.includes(identifier+'(args)')));
+          console.log('Native route count dispatch occurrences:',native.split('X-KT126-Part-Count').length-1);
+          console.log('Automatic range caller occurrences:',automatic.split('KT126_ORIGINAL_PART_RANGE_UNCONFIRMED').length-1);
+          console.log('Automatic native readers:',automatic.split('function createKt134NativeOriginalReader').length-1);
+          assert.ok(identifier);
+          assert.ok(helper.includes(identifier+'(args)'),'Published range handler references a different symbol than the working single-part route');
+          const chunk=native.match(/(?:var|const) (CHUNK\w*) = 256 \* 1024/)?.[1];
+          console.log('Native chunk variable:',chunk);
+          assert.equal(chunk,'CHUNK');
           JS

@@ -17,7 +17,7 @@ import {createKt134NativeCaseReader} from './kt134-native-case-http.mjs';
 import {createKt134NativeCaseList} from './kt134-native-case-list.mjs';
 import {createKt134NativeAutomaticHandler} from './kt134-native-automatic-route.mjs';
 import {createKt134NativeCaseRegistration} from './kt134-native-new-case-registration.mjs';
-import {createKt134NativeOriginalTransport} from './kt134-native-original-transport.mjs';
+import {createKt134NativeOriginalTransport,fetchKt126OriginalWithRetry} from './kt134-native-original-transport.mjs';
 import visualDashboardUI from './KT134_CINEMATIC_DASHBOARD_PREVIEW.html';
 import visualAutoUI from './KT134_CINEMATIC_AUTOMATIC_PREVIEW.html';
 import autoUI from './KT134_PROTECTED_INTEGRATION_UI.html';
@@ -85,9 +85,16 @@ async function serveClassic(request,url,env,previewQuery){
  const target=classicOrigin+url.pathname+url.search;
  let upstream;
  try{
-  upstream=await env.KT133_CLASSIC.fetch(new Request(target,{
+  const makeRequest=()=>new Request(target,{
    method:request.method,headers,body:read?undefined:request.body,redirect:'manual'
-  }));
+  });
+  const fetchClassic=env.KT133_CLASSIC.fetch.bind(env.KT133_CLASSIC);
+  const originalRead=request.method==='GET'&&
+   /^\/kt126\/registry\/[a-f0-9-]{36}\/(?:attachments|source(?:\/[a-f0-9-]{36})?(?:\/part\/\d+)?)$/i.test(url.pathname);
+  upstream=originalRead?await fetchKt126OriginalWithRetry(fetchClassic,makeRequest):
+   await fetchClassic(makeRequest());
+  if(originalRead&&!upstream.ok&&![401,403].includes(upstream.status))
+   console.warn('KT126 classic original read rejected',{status:upstream.status});
  }catch{return json({error:'KT133_CLASSIC_UNAVAILABLE'},503)}
  const outgoing=new Headers(upstream.headers);
  outgoing.set('Cache-Control','private, no-store');

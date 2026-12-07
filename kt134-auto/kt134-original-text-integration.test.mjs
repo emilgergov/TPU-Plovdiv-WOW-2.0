@@ -27,7 +27,8 @@ test('KT126 original ranges send an original above both former byte thresholds t
    {source_id:'original',filename:'original.txt',size:file.length,parts,sha256,complete:1}
   ]});
   const first=Number(url.pathname.split('/').pop());
-  const count=Number(url.searchParams.get('count'));
+  assert.equal(url.search,'');
+  const count=Number(request.headers.get('X-KT126-Read-Count'));
   ranges.push([first,count]);
   return new Response(file.subarray(first*size,(first+count)*size),{headers:{
    'Content-Type':'application/octet-stream','X-KT126-Part-Count':String(count)
@@ -165,7 +166,7 @@ test('legacy KT125 original reads preserve authorization and bytes above 1 MB wi
    {source_id:'original',filename:'legacy.txt',size:bytes.length,parts,sha256,complete:1}
   ]});
   const first=Number(url.pathname.split('/').pop());
-  requests.push([first,url.search]);
+  requests.push([first,request.headers.get('X-KT126-Read-Count')]);
   return new Response(bytes.subarray(first*partSize,(first+1)*partSize),{
    headers:{'Content-Type':'application/octet-stream'}
   });
@@ -176,8 +177,8 @@ test('legacy KT125 original reads preserve authorization and bytes above 1 MB wi
  const actual=await source.read();
  assert.equal(actual.length,bytes.length);
  assert.deepEqual(actual,bytes);
- assert.deepEqual(requests,[[0,'?count='+parts],
-  ...Array.from({length:parts},(_,i)=>[i,''])]);
+ assert.deepEqual(requests,[[0,String(parts)],
+  ...Array.from({length:parts},(_,i)=>[i,null])]);
 });
 
 test('automatic Stage4 and Stage5 use the bounded EG merge endpoint for over 1 MB of receipts',async t=>{

@@ -75,6 +75,16 @@ export function createKt134NativeOriginalTransport({nativeFetch}={}){
  };
 }
 
+// The same read-only retry policy applies to original files on both paths.
+export async function fetchKt126OriginalWithRetry(fetchRequest,makeRequest){
+ for(let attempt=0;;attempt++){
+  const response=await fetchRequest(makeRequest());
+  if(![502,503,504].includes(response.status)||attempt===2)return response;
+  await response.body?.cancel().catch(()=>{});
+  await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
+ }
+}
+
 export function createKt134NativeOriginalReader({nativeFetch}={}){
  if(typeof nativeFetch!=='function')problem('KT125_NATIVE_SERVICE_REQUIRED');
  return async function readOriginals({request,caseId}={}){
@@ -82,19 +92,20 @@ export function createKt134NativeOriginalReader({nativeFetch}={}){
   const cookie=request.headers.get('cookie')||'';
   if(!cookie||cookie.length>8000)problem('KT125_LOGIN_REQUIRED');
   const root=NATIVE+'/kt126/registry/'+caseId;
-  async function get(path,accept){
-   let response;
-   for(let attempt=0;attempt<3;attempt++){
-    response=await nativeFetch(new Request(root+path,{
-     method:'GET',redirect:'manual',headers:{Accept:accept,Cookie:cookie}
-    }));
-    if(![502,503,504].includes(response.status)||attempt===2)break;
-    await response.body?.cancel().catch(()=>{});
-    await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
-   }
+  async function get(path,accept,count){
+   const response=await fetchKt126OriginalWithRetry(nativeFetch,()=>new Request(root+path,{
+    method:'GET',redirect:'manual',headers:{Accept:accept,Cookie:cookie,
+     ...(count===undefined?{}:{'X-KT126-Read-Count':String(count)})}
+   }));
    if([401,403].includes(response.status)||response.status>=300&&response.status<400)
     problem('KT125_CASE_ACCESS_DENIED');
-   if(!response.ok)problem('KT126_ORIGINAL_READ_FAILED');
+   if(!response.ok){
+    console.warn('KT126 original read rejected',{
+     resource:accept==='application/json'?'attachments':'part',
+     status:response.status,requestedParts:count??1
+    });
+    problem('KT126_ORIGINAL_READ_FAILED');
+   }
    if(response.headers.get('content-type')?.split(';')[0].trim()!==accept)
     problem('KT126_ORIGINAL_RESPONSE_TYPE');
    return response;
@@ -120,7 +131,7 @@ export function createKt134NativeOriginalReader({nativeFetch}={}){
     for(let i=0;i<parts;){
      let count=ranges?Math.min(16,parts-i):1;
      const path=base+'/part/'+i;
-     let response=await get(path+(ranges?'?count='+count:''),'application/octet-stream');
+     let response=await get(path,'application/octet-stream',ranges?count:undefined);
      if(ranges){
       const confirmed=response.headers.get('X-KT126-Part-Count');
       if(i===0&&confirmed===null){
