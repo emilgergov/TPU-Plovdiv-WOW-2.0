@@ -244,6 +244,43 @@ async function stageReadHotfix(){
   records},null,2)+'\n');
 }
 
+async function readActiveClassicVersion(before){
+ const id=before.find(row=>row.percentage===100).version_id;
+ try{return await version(facade,id);}
+ catch(error){
+  if(!error.message.includes('HTTP 404 10071'))throw error;
+ }
+ // The beta version API can omit an active version still readable through
+ // the Scripts API. Fetch its code only while the recorded allocation holds.
+ await expectAllocation(facade,before);
+ const settings=await api('scripts',facade,'/settings');
+ const response=await fetch(account+'/scripts/'+facade,{
+  headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(60000)
+ });
+ assert.ok(response.ok,'Active classic source HTTP '+response.status);
+ const type=response.headers.get('content-type')||'';
+ let modules;
+ if(type.startsWith('multipart/')){
+  const body=await new Response(await response.arrayBuffer(),{
+   headers:{'Content-Type':type.replace(/^multipart\/[^;]+/,'multipart/form-data')}
+  }).formData();
+  modules=[];
+  for(const [name,value] of body){
+   if(name==='metadata')continue;
+   assert.ok(typeof value!=='string','Expected a binary module part from the Scripts API');
+   modules.push({name,content_type:value.type,content_base64:Buffer.from(await value.arrayBuffer()).toString('base64')});
+  }
+ }else{
+  assert.doesNotMatch(type,/json|html/i);
+  modules=[{name:'gateway.mjs',content_type:'application/javascript+module',
+   content_base64:Buffer.from(await response.arrayBuffer()).toString('base64')}];
+ }
+ assert.equal(modules.length,1,'Expected the deployed single-module classic facade');
+ await expectAllocation(facade,before);
+ return {id,main_module:modules[0].name,modules,bindings:settings.bindings,
+  compatibility_date:settings.compatibility_date,compatibility_flags:settings.compatibility_flags,limits:settings.limits};
+}
+
 async function stageClassicGis(){
  const prior=await json(join(temp,'previous','KT134-ROLLOUT.json'));
  assert.equal(prior.sha,'a0ce7dc6f95618d9fd98e0337346a4f8e829f66b');
@@ -254,7 +291,7 @@ async function stageClassicGis(){
  ]);
  for(const [worker,expected] of Object.entries(active))await expectAllocation(worker,expected);
  const before=active[facade];
- const base=await version(facade,before.find(row=>row.percentage===100).version_id);
+ const base=await readActiveClassicVersion(before);
  const main=base.modules.find(item=>item.name===base.main_module);
  const original=Buffer.from(main.content_base64,'base64').toString('utf8');
  const anchor='const response=await __kt133Core.fetch(request,env,ctx);';
