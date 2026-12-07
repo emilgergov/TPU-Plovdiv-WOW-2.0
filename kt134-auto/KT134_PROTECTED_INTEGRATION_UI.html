@@ -733,6 +733,13 @@ el('start').addEventListener('click',async()=>{
     progressTrack.classList.remove('waiting');
     render(event.stage);
     if(event.label)el('subtitle').textContent=event.label;
+   }else if(event.type==='original-progress'&&Number.isInteger(event.percent)&&event.percent>=20&&event.percent<=39){
+    const percent=Math.max(Number(progressTrack.getAttribute('aria-valuenow'))||0,event.percent);
+    progressTrack.classList.remove('waiting');
+    progressTrack.setAttribute('aria-valuenow',String(percent));
+    el('fill').style.width=percent+'%';el('kt134-percent').textContent=percent+'%';
+   }else if(event.type==='activity'&&typeof event.label==='string'){
+    el('subtitle').textContent=event.label;
    }else if(event.type==='result'){
     final=event;streamFinished=true;
    }
