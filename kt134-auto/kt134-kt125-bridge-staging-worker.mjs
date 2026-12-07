@@ -1,3 +1,4 @@
+import {kt134SaveFinishedWord} from './kt134-word-registry-bridge.mjs';
 import bmp from 'bmp-js';
 import tiff from 'utif';
 import {encode as encodePng} from 'fast-png';
@@ -31,7 +32,7 @@ const json=(body,status=200)=>new Response(JSON.stringify(body),{
 });
 const classicOrigin='https://kt133-tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev';
 const classicModulePath=/^\/module(?:\/|$)/;
-const classicVisualPath=/^\/__kt133_approved_visuals\.(?:css|js)$/;
+const classicVisualPath=/^\/__kt133_(?:approved_visuals\.(?:css|js)|institutional_word\.mjs)$/;
 const classicAuthorPath=/^\/kt126\/author(?:\/(?:author|subject-improve|scope-improve|stage4-proposal|stage4-expert-decision|stage5-document))?$/;
 const classicRegistryClientPath='/kt126/client.js';
 const classicRegistryPath=/^\/kt126\/registry(?:\/|$)/;
@@ -70,6 +71,8 @@ async function serveClassic(request,url,env,previewQuery){
  // KT125 verifies these against the case, the authenticated actor and the
  // current registry revision. Preserve them on the classic author hop.
  if(authorRequest)allowedHeaders.push('X-KT126-Case','X-KT126-Revision');
+ if(!read&&classicRegistryPath.test(url.pathname))
+  allowedHeaders.push('X-Document-Name','X-Case-Revision','X-Document-Version');
  for(const name of allowedHeaders){
   const value=request.headers.get(name);
   if(value!==null)headers.set(name,value);
@@ -194,6 +197,10 @@ export default {
       code==='KT125_CASE_ACCESS_DENIED'||code==='KT125_CASE_WRITE_DENIED'?403:
       code==='KT126_STAGE1_REVISION_CONFLICT'?409:422);
    }
+  }
+  if(path==='/kt134/automatic/save-word'){
+   if(!nativeFetch)return json({error:'KT125_NATIVE_NOT_CONFIGURED'},503);
+   return kt134SaveFinishedWord(request,env,nativeFetch);
   }
   if(path==='/kt134/automatic/draft'||path==='/kt134/automatic/draft-events'){
    if(!nativeFetch)return json({error:'KT125_NATIVE_NOT_CONFIGURED'},503);

@@ -83,9 +83,15 @@ export function createKt134NativeOriginalReader({nativeFetch}={}){
   if(!cookie||cookie.length>8000)problem('KT125_LOGIN_REQUIRED');
   const root=NATIVE+'/kt126/registry/'+caseId;
   async function get(path,accept){
-   const response=await nativeFetch(new Request(root+path,{
-    method:'GET',redirect:'manual',headers:{Accept:accept,Cookie:cookie}
-   }));
+   let response;
+   for(let attempt=0;attempt<3;attempt++){
+    response=await nativeFetch(new Request(root+path,{
+     method:'GET',redirect:'manual',headers:{Accept:accept,Cookie:cookie}
+    }));
+    if(![502,503,504].includes(response.status)||attempt===2)break;
+    await response.body?.cancel().catch(()=>{});
+    await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
+   }
    if([401,403].includes(response.status)||response.status>=300&&response.status<400)
     problem('KT125_CASE_ACCESS_DENIED');
    if(!response.ok)problem('KT126_ORIGINAL_READ_FAILED');

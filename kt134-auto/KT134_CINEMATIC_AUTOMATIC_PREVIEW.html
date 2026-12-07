@@ -604,7 +604,7 @@ async function loadApprovedE1Reader(){
  if(!readerLoad){
   readerLoad=new Promise((resolve,reject)=>{
    const script=document.createElement('script');
-   script.src='/kt134/e1/approved-reader.js';
+   script.src='/kt134/e1/approved-reader.js?revision=90961725';
    script.onload=()=>window.V26LocalIntake?.process?
      resolve(window.V26LocalIntake):reject(Error('Утвърденият четец Е1 не се инициализира.'));
    script.onerror=()=>reject(Error('Не може да се зареди утвърденият четец на Етап 1.'));
@@ -821,6 +821,11 @@ el('start').addEventListener('click',async()=>{
       (data.error||data.status||final.status)+').');
   if(data.caseId!==context.caseId||data.expertApproved!==false||data.finalDecision!==null)
     throw Error('Връщане на несъвместима преписка или неразрешено одобрение.');
+  if(data.wordSaveReceipt){
+   const saved=await fetch("/kt134/automatic/save-word",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({caseId:data.caseId,revision:Number(data.revision),docxBase64:data.docxBase64,receipt:data.wordSaveReceipt})});
+   const result=await saved.json();
+   if(!saved.ok||result.artifact?.stored!==true)throw Error("Word не е записан ("+(result.error||saved.status)+").");
+  }
   word=data.docxBase64;
   el('registry').textContent=data.registryNumber||context.registryNumber||'—';
   el('panel').textContent='№'+data.stage5.panelId;

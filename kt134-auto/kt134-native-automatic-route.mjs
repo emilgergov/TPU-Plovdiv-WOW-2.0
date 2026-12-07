@@ -1,3 +1,4 @@
+import {createKt134WordRegistryBridge,kt134WordSaveReceipt} from './kt134-word-registry-bridge.mjs';
 /**
  * KT134 — real native-KT125, case-bound, draft-only server coordinator.
  * This path has NO production D1, no browser-trusted evidence and no fake results.
@@ -317,6 +318,8 @@ export function createKt134NativeAutomaticHandler({
     typeof fetchImpl!=='function'||typeof piMasterFetch!=='function'||typeof wordBuilder!=='function')
    err('KT134_NATIVE_AUTOMATIC_NOT_CONFIGURED');
  const read=createKt134NativeCaseReader({nativeFetch});
+ const wordRegistry=createKt134WordRegistryBridge({nativeFetch,
+  kt125Origin:'https://tpu-plovdiv-kt125-local-auth.emilgergov.workers.dev'});
  const readOriginals=createKt134NativeOriginalReader({nativeFetch});
  const authorize=createKt134NativeCaseAuthorization({nativeRpc});
  const getNormative=createKt134NormativeMasterLoader({egWorkerBase,fetchImpl});
@@ -453,11 +456,17 @@ export function createKt134NativeAutomaticHandler({
      status:output.status,caseId,author:output.author||null,
      reviewer:output.reviewer||null,expertApproved:false,
      requiresExpertConfirmation:true},422);
+   const docxBase64=encodeKt134Docx(output.docx);
+   const wordSaveReceipt=streaming?await kt134WordSaveReceipt(
+    egAccessToken,request,output.caseId,Number(output.revision),docxBase64):null;
+   const artifact=streaming?null:await wordRegistry.store({request,caseId:output.caseId,
+    caseRevision:Number(output.revision),filename:`KT134_${output.caseId}_PROEKT.docx`,
+    docxBytes:output.docx});
    return respond({status:'draft_ready',caseId:output.caseId,
     revision:output.revision,registryNumber:output.registryNumber,
     subject:output.subject,author:output.author,reviewer:output.reviewer,
     intermediateDecision:output.intermediateDecision,stage5:output.stage5,
-    docxBase64:encodeKt134Docx(output.docx),
+    docxBase64,artifact,wordSaveReceipt,
     expertApproved:false,requiresExpertConfirmation:true,finalDecision:null});
   }catch(error){
    const code=/^[A-Z0-9_]{4,85}$/.test(error?.code||'')?

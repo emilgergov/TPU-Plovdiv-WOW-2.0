@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createKt134NativeAutomaticHandler} from './kt134-native-automatic-route.mjs';
 const base='https://tpu-plovdiv-kt134-test.emilgergov.workers.dev';
 const caseId='11111111-1111-4111-8111-111111111111';
-const cookie='test-session-cookie';
+const cookie='__Host-wow-local=test-session-cookie';
 const nativeData={
  caseId,revision:5,record:{case_id:caseId,owner_id:'expert-1',revision:5,
    external_number:'РИОСВ-123/2026',external_status:'confirmed'},
@@ -20,10 +20,30 @@ const req=(payload={caseId},origin=base,authed=true)=>new Request(base+'/kt134/a
  method:'POST',headers:{origin,'content-type':'application/json',...(authed?{cookie}: {})},
  body:JSON.stringify(payload)
 });
-function handler({state=nativeData,nativeStatus=200,egCalls=[],rpcProof=null}={}){
+const docx=Uint8Array.from({length:180},(_,i)=>[80,75,3,4][i]??i%256);
+const artifactPath='/kt126/registry/'+caseId+'/artifacts';
+function handler({state=nativeData,nativeStatus=200,egCalls=[],rpcProof=null,
+ artifacts=new Map(),corruptReadback=false}={}){
  return createKt134NativeAutomaticHandler({
   nativeFetch:async request=>{
+   const path=new URL(request.url).pathname;
+   if(path===artifactPath&&request.method==='POST'){
+    assert.equal(request.headers.get('Cookie'),cookie);
+    assert.equal(request.headers.get('X-Document-Version'),'auto');
+    assert.equal(request.headers.get('Origin'),new URL(request.url).origin);
+    const revision=Number(request.headers.get('X-Case-Revision'));
+    assert.equal(revision,state.record?.revision??5);
+    const artifact_id=crypto.randomUUID();
+    const artifact={artifact_id,case_revision:revision,document_version:artifacts.size+1,
+     filename:decodeURIComponent(request.headers.get('X-Document-Name'))};
+    artifacts.set(artifact_id,new Uint8Array(await request.arrayBuffer()));
+    return Response.json({artifact});
+   }
    assert.equal(request.method,'GET');
+   if(path.startsWith(artifactPath+'/')){
+    assert.equal(request.headers.get('Cookie'),cookie);
+    return new Response(corruptReadback?Uint8Array.of(0):artifacts.get(path.split('/').at(-1)));
+   }
    assert.equal(new URL(request.url).pathname,'/kt126/registry/'+caseId);
    return new Response(nativeStatus===200?JSON.stringify(state):'Permission denied',{
     status:nativeStatus,headers:nativeStatus===200?{'content-type':'application/json'}:{}});
@@ -36,7 +56,7 @@ function handler({state=nativeData,nativeStatus=200,egCalls=[],rpcProof=null}={}
       actorId:'expert-1',externalNumber:'РИОСВ-123/2026'}:rpcProof;
   }},
   egWorkerBase:'https://eg-test.invalid',egAccessToken:'server-only-testing-token',
-  wordBuilder:async()=>Uint8Array.from({length:180},(_,i)=>i%256),
+  wordBuilder:async()=>docx,
   fetchImpl:async(url,init)=>{
    if(url.endsWith('/legal-archive-health'))
     return {ok:true,json:async()=>({status:'ready',archiveSHA256:'b'.repeat(64),
@@ -79,6 +99,23 @@ test('complete native ACL state -> Stage4 EG -> independent reviewer -> Stage5 -
   'Възражение без ново инвестиционно предложение');
  assert.equal(Uint8Array.from(atob(d.docxBase64),x=>x.charCodeAt(0)).length,180);
 });
+test('automatic projects get successive registry versions and exact downloadable bytes',async()=>{
+ const artifacts=new Map();
+ const run=handler({artifacts});
+ for(const version of [1,2]){
+  const response=await run(req());
+  assert.equal(response.status,200);
+  const {artifact}=await response.json();
+  assert.equal(artifact.documentVersion,version);
+  assert.equal(artifact.downloadPath,artifactPath+'/'+artifact.artifactId);
+  assert.deepEqual(artifacts.get(artifact.artifactId),docx);
+ }
+});
+test('automatic output fails closed if the registered Word download differs',async()=>{
+ const response=await handler({corruptReadback:true})(req());
+ assert.equal(response.status,422);
+ assert.equal((await response.json()).error,'KT125_ARTIFACT_READBACK_MISMATCH');
+});
 test('same native ACL and original case produce strictly verified E2–E5 milestone events',async()=>{
  const calls=[],original=req();
  const streamed=new Request(base+'/kt134/automatic/draft-events',{
@@ -94,6 +131,8 @@ test('same native ACL and original case produce strictly verified E2–E5 milest
  assert.equal(events.at(-1).type,'result');
  assert.equal(events.at(-1).status,200);
  assert.equal(events.at(-1).data.status,'draft_ready');
+ assert.match(events.at(-1).data.wordSaveReceipt.mac,/^[A-Za-z0-9+/]{43}=$/);
+ assert.equal(events.at(-1).data.artifact,null);
  assert.equal(events.at(-1).data.expertApproved,false);
  assert.equal(events.at(-1).data.finalDecision,null);
  assert.equal(calls.length,2);

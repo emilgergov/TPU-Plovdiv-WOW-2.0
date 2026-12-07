@@ -6,7 +6,7 @@ on:
       - '.github/workflows/kt134-native-case-picker-contract.yml'
       - '.github/workflows/kt134-auto-unit-tests.yml'
       - 'cloudflare/ai-author-v27/src/**'
-      - 'kt134-auto/kt125-state-chunks.mjs'
+      - 'kt134-auto/**'
       - 'kt134-auto/KT134_RELEASE_ACCEPTANCE.md'
 permissions:
   contents: read
@@ -48,7 +48,7 @@ jobs:
           import assert from 'node:assert/strict';
           import {execFileSync} from 'node:child_process';
           import {createHash} from 'node:crypto';
-          import {writeFileSync} from 'node:fs';
+          import {readFileSync,writeFileSync} from 'node:fs';
           import {patchKt125ClassicStateClient,patchKt125StateRecovery,patchKt125StateStorage,patchKt125StateTransfer} from './kt134-auto/kt125-state-chunks.mjs';
           const scripts='https://api.cloudflare.com/client/v4/accounts/'+process.env.CF_ACCOUNT+'/workers/scripts/tpu-plovdiv-kt125-local-auth';
           async function get(url){
@@ -86,12 +86,49 @@ jobs:
             'tpu-plovdiv-kt125-local-auth','tpu-plovdiv-kt134-test'];
           const root=scripts.slice(0,scripts.lastIndexOf('/')+1);
           const stable={};
-          for(const worker of releaseOrder){
+          const liveInventory={};
+          const sha256=text=>createHash('sha256').update(text).digest('hex');
+          const gatewayWorker='tpu-plovdiv-kt134-test';
+          const facade='kt133-tpu-plovdiv-kt125-local-auth';
+          const changedGatewayHtml=[];
+          const missingGatewayHtml=[];
+          const wordAndReaderChecks={};
+          for(const worker of [...releaseOrder,facade]){
             const result=await get(root+worker+'/deployments');
             const allocation=result.deployments[0].versions.map(({version_id,percentage})=>({version_id,percentage}));
             assert.ok(allocation.length&&allocation.every(row=>row.version_id&&Number.isFinite(row.percentage)));
             assert.equal(allocation.reduce((sum,row)=>sum+row.percentage,0),100);
-            stable[worker]=allocation;
+            if(worker!==facade)stable[worker]=allocation;
+            liveInventory[worker]=[];
+            for(const {version_id:id} of allocation.filter(v=>v.percentage>0)){
+              const deployed=worker==='tpu-plovdiv-kt125-local-auth'&&id===active.id?
+                active:await get(root.replace('/scripts/','/workers/')+worker+'/versions/'+id+'?include=modules');
+              const modules=deployed.modules.map(({name,content_base64})=>({
+                name,sha256:sha256(Buffer.from(content_base64,'base64'))
+              }));
+              liveInventory[worker].push({id,modules,mainModule:deployed.main_module,
+                bindings:(deployed.bindings||[]).map(({name,type,service,entrypoint})=>({
+                  name,type,service,entrypoint
+                }))});
+              const main=Buffer.from(deployed.modules.find(m=>m.name===deployed.main_module).content_base64,'base64').toString();
+              if(worker==='tpu-plovdiv-kt125-local-auth')
+                wordAndReaderChecks.kt125AutoVersion=main.includes('SELECT COALESCE(MAX(document_version),0)+1');
+              if(worker!==gatewayWorker)continue;
+              wordAndReaderChecks.automaticSaveRoute=main.includes('/kt134/automatic/save-word');
+              wordAndReaderChecks.classicWordRoute=main.includes('institutional_word');
+              wordAndReaderChecks.archiveReadRetry=main.includes('250 * (attempt + 1)')||main.includes('250*(attempt+1)');
+              wordAndReaderChecks.documentDeadlineRemoved=!/text=await withDeadline\(extractText\(unpacked,item\.name[^\n]*90000/.test(main);
+              for(const module of modules.filter(m=>m.name.endsWith('.html'))){
+                const name=module.name.split('/').at(-1).replace(/^[a-f0-9]{8,}-/i,'');
+                let local;
+                try{local=readFileSync('kt134-auto/'+name);}catch(error){
+                  if(error.code!=='ENOENT')throw error;
+                  missingGatewayHtml.push(name);
+                  continue;
+                }
+                if(sha256(local)!==module.sha256)changedGatewayHtml.push(name);
+              }
+            }
           }
           assert.deepEqual(stable['tpu-plovdiv-kt125-local-auth'].filter(v=>v.percentage>0),versions);
           const gateway=await get(root+'tpu-plovdiv-kt134-test/settings');
@@ -108,14 +145,19 @@ jobs:
             .map(([name])=>name);
           if(!gatewayServices.some(row=>row.name==='KT125_IDENTITY_RPC'&&row.entrypoint==='LocalAuthService'))
             bindingMismatches.push('KT125_IDENTITY_RPC entrypoint');
-          const sha256=text=>createHash('sha256').update(text).digest('hex');
           writeFileSync(process.env.RUNNER_TEMP+'/KT134_RELEASE_BASELINE.json',JSON.stringify({
             commit:process.env.GITHUB_SHA,metadataOnly:true,releaseOrder,
             rollbackOrder:[...releaseOrder].reverse(),stable,gatewayServices,bindingMismatches,
+            liveInventory,wordAndReaderChecks,changedGatewayHtml,missingGatewayHtml,
             kt125:{baseVersion:versions[0].version_id,
               storageCandidateSha256:sha256(candidate),recoveryCandidateSha256:sha256(recovery),
               recoveryRequiredAfterMultipartWrites:true}
           },null,2)+'\n');
+          for(const [worker,versions] of Object.entries(liveInventory))
+            console.log(worker+' '+versions.map(({id,modules})=>id+' ('+modules.length+' modules)').join(', '));
+          console.log('Live Word and reader contracts: '+JSON.stringify(wordAndReaderChecks));
+          if(changedGatewayHtml.length||missingGatewayHtml.length)
+            console.log('::warning::Review live gateway HTML before rollout: '+JSON.stringify({changedGatewayHtml,missingGatewayHtml}));
           if(bindingMismatches.length){
             console.log('::warning::Active gateway bindings to reconcile before rollout: '+bindingMismatches.join(', '));
           }
