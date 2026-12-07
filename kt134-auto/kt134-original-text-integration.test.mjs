@@ -11,11 +11,12 @@ const path='/kt134/original-page-review';
 const env={AI_AUTHOR_ACCESS_TOKEN:'synthetic',OPENAI_API_KEY:'synthetic-test'};
 const caseId='7d895a17-e947-4c61-9f31-7e887cef0117';
 
-test('KT126 original ranges reach both EG roles without skipping any UTF-8 bytes',async t=>{
+test('KT126 original ranges send an original above both former byte thresholds to both EG roles losslessly',async t=>{
  const text='a'.repeat(ORIGINAL_TEXT_PART_BYTES-1)+'Ж😀'+
-   'Текст със запазени знаци, интервали и редове.\r\n'.repeat(2500)+'КРАЙ\n';
+   'Текст със запазени знаци, интервали и редове.\r\n'.repeat(54000)+'КРАЙ\n';
  const file=encoder.encode(text);
- const size=4096;
+ assert.ok(file.byteLength>2_000_000);
+ const size=256*1024;
  const parts=Math.ceil(file.length/size);
  const sha256=Buffer.from(await crypto.subtle.digest('SHA-256',file)).toString('hex');
  const ranges=[];
@@ -149,4 +150,32 @@ test('authenticated Stage4 and Stage5 stop streaming bodies that exceed the tran
   assert.equal(cancelled,true);
  }
  assert.equal(provider.mock.callCount(),0);
+});
+
+test('legacy KT125 original reads preserve authorization and bytes above 1 MB without range support',async()=>{
+ const partSize=256*1024;
+ const bytes=encoder.encode('А'.repeat(600_000)+'край');
+ const parts=Math.ceil(bytes.length/partSize);
+ const sha256=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
+ const requests=[];
+ const read=createKt134NativeOriginalReader({nativeFetch:async request=>{
+  assert.equal(request.headers.get('Cookie'),'session=synthetic');
+  const url=new URL(request.url);
+  if(url.pathname.endsWith('/attachments'))return Response.json({items:[
+   {source_id:'original',filename:'legacy.txt',size:bytes.length,parts,sha256,complete:1}
+  ]});
+  const first=Number(url.pathname.split('/').pop());
+  requests.push([first,url.search]);
+  return new Response(bytes.subarray(first*partSize,(first+1)*partSize),{
+   headers:{'Content-Type':'application/octet-stream'}
+  });
+ }});
+ const [source]=await read({
+  caseId,request:new Request(base,{headers:{Cookie:'session=synthetic'}})
+ });
+ const actual=await source.read();
+ assert.equal(actual.length,bytes.length);
+ assert.deepEqual(actual,bytes);
+ assert.deepEqual(requests,[[0,'?count='+parts],
+  ...Array.from({length:parts},(_,i)=>[i,''])]);
 });

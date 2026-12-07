@@ -110,10 +110,25 @@ export function createKt134NativeOriginalReader({nativeFetch}={}){
     const data=new Uint8Array(size);
     const base=id==='original'?'/source':'/source/'+id;
     let offset=0;
+    let ranges=true;
     for(let i=0;i<parts;){
-     const count=Math.min(16,parts-i);
-     const response=await get(base+'/part/'+i+'?count='+count,'application/octet-stream');
-     if(response.headers.get('X-KT126-Part-Count')!==String(count))problem('KT126_ORIGINAL_PART_RANGE_UNCONFIRMED');
+     let count=ranges?Math.min(16,parts-i):1;
+     const path=base+'/part/'+i;
+     let response=await get(path+(ranges?'?count='+count:''),'application/octet-stream');
+     if(ranges){
+      const confirmed=response.headers.get('X-KT126-Part-Count');
+      if(i===0&&confirmed===null){
+       // A legacy KT125 can ignore the count query and return one part.
+       // Re-read explicitly as single parts, with the same session and digest.
+       await response.body?.cancel().catch(()=>{});
+       ranges=false;
+       count=1;
+       response=await get(path,'application/octet-stream');
+      }else if(confirmed!==String(count)){
+       await response.body?.cancel().catch(()=>{});
+       problem('KT126_ORIGINAL_PART_RANGE_UNCONFIRMED');
+      }
+     }
      const reader=response.body?.getReader();
      if(!reader)problem('KT126_ORIGINAL_SIZE_MISMATCH');
      const start=offset;
