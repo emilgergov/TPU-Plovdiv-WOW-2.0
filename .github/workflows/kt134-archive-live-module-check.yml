@@ -32,7 +32,7 @@ jobs:
               const source=r.ok?await r.text():'';
               const scripts=[...source.matchAll(/<script[^>]+src="([^"]+)"/g)]
                .map(m=>m[1]).filter(h=>names.some(n=>h.includes(n)));
-              console.log('::notice::KT134_SCRIPT '+JSON.stringify({host,name,status:r.status,
+              console.log('KT134_SCRIPT '+JSON.stringify({host,name,status:r.status,
                type:r.headers.get('content-type'),handoff:source.includes('KT80HandoffConfirmedParcels'),scripts}));
             }
           }
@@ -59,7 +59,7 @@ jobs:
             const chunks=await select('SELECT hex(bytes) AS bytes FROM kt126_state_parts WHERE case_id=? AND revision=? ORDER BY part',[row.case_id,row.revision]);
             state=JSON.parse(Buffer.concat(chunks.map(x=>Buffer.from(x.bytes,'hex'))).toString('utf8'));
            }
-           if(state.format==='KT126-PACKED-1'&&state.payload)state=JSON.parse(gunzipSync(Buffer.from(state.payload,'base64')).toString());
+           if(state.format==='KT126-GZIP-1'&&state.payload)state=JSON.parse(gunzipSync(Buffer.from(state.payload,'base64')).toString());
            const ids=v=>[...new Set((JSON.stringify(v??'').match(/47295\.66\.2(?:3[7-9]|4[0-2])/g)||[]))].sort();
            const intake=state.state?.intake;
            console.log('::notice::KT134_CASE_TRACE '+JSON.stringify({fields:Object.keys(state),format:state.format,
