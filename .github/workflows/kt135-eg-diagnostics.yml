@@ -70,17 +70,19 @@ jobs:
               const {http,data}=await api('responses',{model,input:'Reply with the single word OK.',store:false,max_output_tokens:64,
                 ...(effort?{reasoning:{effort}}:{})});
               const usage=data.usage;
-              notice('OpenAI synthetic response',{requested:model,effort:effort??'default',http,
+              return {effort:effort??'default',http,
                 model:safe(data.model),status:safe(data.status),error:safe(data.error?.code),parameter:safe(data.error?.param),
                 reason:safe(data.incomplete_details?.reason),usage:usage?{
                   input_tokens:usage.input_tokens,output_tokens:usage.output_tokens,total_tokens:usage.total_tokens,
-                  reasoning_tokens:usage.output_tokens_details?.reasoning_tokens}:null});
-              return http===200;
-            }catch(error){notice('OpenAI synthetic response',{requested:model,effort:effort??'default',transport:safe(error.name)});return false;}
+                  reasoning_tokens:usage.output_tokens_details?.reasoning_tokens}:null};
+            }catch(error){return {effort:effort??'default',transport:safe(error.name)};}
           }
           for(const model of models){
-            if(await probe(model)){
-              for(const effort of ['none','minimal','low','medium','high','xhigh','max','ultra'])await probe(model,effort);
+            const results=[await probe(model)];
+            if(results[0].http===200){
+              for(const effort of ['none','minimal','low','medium','high','xhigh','max','ultra'])results.push(await probe(model,effort));
             }
+            notice('OpenAI synthetic matrix',{model,results});
+
           }
           JS
