@@ -1,0 +1,29 @@
+name: KT135 encrypted original for expert evaluation
+on:
+  push:
+    branches: [kt135-expert-evidence]
+    paths: ['.github/workflows/kt135-expert-evidence.yml']
+permissions:
+  contents: write
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$(mktemp -d)"
+          export GNUPGHOME="$dir/keyring"
+          mkdir "$GNUPGHOME"
+          node diagnostics/kt135-read-original.mjs "$dir/p7.zip"
+          gpg --batch --import checkpoints/kt134-2026-12-07/recipient.asc
+          gpg --batch --trust-model always --encrypt -r A417226596744998EEA9A9D2CB71D97DEE76E7BB -o "$dir/p7.zip.gpg" "$dir/p7.zip"
+          export GIT_INDEX_FILE="$dir/index"
+          blob="$(git hash-object -w "$dir/p7.zip.gpg")"
+          git update-index --add --cacheinfo "100644,$blob,p7.zip.gpg"
+          tree="$(git write-tree)"
+          commit="$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$tree" -m 'Encrypted transport for KT135 expert evidence')"
+          git push origin "$commit:refs/heads/kt135-expert-evidence-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
