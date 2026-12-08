@@ -1,7 +1,7 @@
 name: KT135 encrypted acceptance results relay
 on:
   push:
-    branches: [kt135-results-relay]
+    branches: [kt135-recovery-results-relay]
     paths: ['.github/workflows/kt135-results-relay.yml']
 permissions:
   contents: write
@@ -17,8 +17,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          until gh api "repos/$GITHUB_REPOSITORY/actions/runs/48032528092/artifacts" --jq '.artifacts[].name' | grep -Fxq 'KT135-encrypted-expert-review'; do
-            status="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/48032528092" --jq '.status')"
+          until gh api "repos/$GITHUB_REPOSITORY/actions/runs/48038857095/artifacts" --jq '.artifacts[].name' | grep -Fxq 'KT135-encrypted-expert-review'; do
+            status="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/48038857095" --jq '.status')"
             if [[ "$status" == completed ]]; then
               echo 'Encrypted results are absent from completed run.'
               exit 1
@@ -28,7 +28,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 48032528092
+          run-id: 48038857095
           name: KT135-encrypted-expert-review
           path: ${{ runner.temp }}/encrypted
       - run: |
