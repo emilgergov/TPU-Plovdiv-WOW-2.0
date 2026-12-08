@@ -23,3 +23,46 @@ jobs:
           node diagnostics/kt135-replay-gis.mjs "$RUNNER_TEMP/kt135/turf.js" "$RUNNER_TEMP/kt135/gis.json"
           node diagnostics/kt135-read-original.mjs "$RUNNER_TEMP/kt135/p7.zip"
           python3 diagnostics/kt135-unpack.py "$RUNNER_TEMP/kt135/p7.zip" "$RUNNER_TEMP/kt135"
+      - name: Run both models at high with the same frozen primary evidence
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          umask 077
+          node diagnostics/kt135-compare.mjs "$RUNNER_TEMP/kt135"
+      - name: Encrypt full expert outputs using the existing checkpoint recipient
+        if: always()
+        run: |
+          set -euo pipefail
+          umask 077
+          folder="$RUNNER_TEMP/kt135"
+          test -d "$folder/report"
+          export GNUPGHOME="$(mktemp -d)"
+          gpg --batch --import checkpoints/kt134-2026-12-07/recipient.asc
+          tar -C "$folder/report" -czf - . | gpg --batch --trust-model always --encrypt \
+            -r A417226596744998EEA9A9D2CB71D97DEE76E7BB -o "$folder/expert-review.tar.gz.gpg"
+          sha256sum "$folder/expert-review.tar.gz.gpg" | cut -d' ' -f1
+          base64 -w 0 "$folder/expert-review.tar.gz.gpg" | fold -w 2800 > "$folder/encrypted-lines"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: KT135-encrypted-expert-review
+          path: ${{ runner.temp }}/kt135/expert-review.tar.gz.gpg
+          if-no-files-found: error
+      - name: Transfer encrypted review parts 1 to 8
+        run: |
+          awk 'NR >= 1 && NR <= 8 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
+      - name: Transfer encrypted review parts 9 to 16
+        run: |
+          awk 'NR >= 9 && NR <= 16 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
+      - name: Transfer encrypted review parts 17 to 24
+        run: |
+          awk 'NR >= 17 && NR <= 24 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
+      - name: Transfer encrypted review parts 25 to 32
+        run: |
+          awk 'NR >= 25 && NR <= 32 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
+      - name: Transfer encrypted review parts 33 to 40
+        run: |
+          awk 'NR >= 33 && NR <= 40 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
+      - name: Transfer encrypted review parts 41 to 48
+        run: |
+          awk 'NR >= 41 && NR <= 48 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
