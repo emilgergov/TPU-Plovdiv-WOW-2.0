@@ -71,7 +71,7 @@ export async function makeEvidenceTools({directory,originals,gis}){
    for(const id of requested){
     if(!/^\d{5}\.\d+\.\d+$/.test(id)){result.push({id,status:'invalid_id'});continue;}
     if(name==='verify_gis'){
-     if(pinned.has(id)){
+     if(pinned.has(id)&&typeof pinned.get(id).outsideArchivedZones==='boolean'){
       const {geometry,...record}=pinned.get(id);
       result.push({...record,geometryPresent:geometry.features.length>0,source:'frozen V26 GIS MASTER and KT12 overlay'});
      }else{
