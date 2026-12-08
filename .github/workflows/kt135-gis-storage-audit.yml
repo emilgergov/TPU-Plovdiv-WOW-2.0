@@ -1,0 +1,15 @@
+name: KT135 spatial storage inventory
+on:
+  push:
+    branches: [kt135-gis-storage-audit]
+    paths: ['.github/workflows/kt135-gis-storage-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node diagnostics/kt135-gis-storage-audit.mjs
