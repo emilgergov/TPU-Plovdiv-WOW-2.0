@@ -23,12 +23,20 @@ jobs:
           node diagnostics/kt135-replay-gis.mjs "$RUNNER_TEMP/kt135/turf.js" "$RUNNER_TEMP/kt135/gis.json"
           node diagnostics/kt135-read-original.mjs "$RUNNER_TEMP/kt135/p7.zip"
           python3 diagnostics/kt135-unpack.py "$RUNNER_TEMP/kt135/p7.zip" "$RUNNER_TEMP/kt135"
+      - name: Ensure PDF inspection tools are available
+        run: command -v pdfinfo >/dev/null && command -v pdfseparate >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils)
       - name: Run both models at high with the same frozen primary evidence
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           umask 077
-          node diagnostics/kt135-compare.mjs "$RUNNER_TEMP/kt135"
+          status=0
+          node diagnostics/kt135-compare.mjs "$RUNNER_TEMP/kt135" > "$RUNNER_TEMP/kt135/run.log" 2>&1 || status=$?
+          grep '^::notice' "$RUNNER_TEMP/kt135/run.log" || true
+          if (( status )); then
+            grep -E '^(AssertionError|Error|SyntaxError|TypeError)' "$RUNNER_TEMP/kt135/run.log" | cut -c1-220 | while IFS= read -r line; do printf '::error title=KT135 run setup::%s\n' "$line"; done
+            exit "$status"
+          fi
       - name: Encrypt full expert outputs using the existing checkpoint recipient
         if: always()
         run: |
