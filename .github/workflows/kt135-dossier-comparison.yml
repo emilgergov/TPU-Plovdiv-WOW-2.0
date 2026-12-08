@@ -1,0 +1,25 @@
+name: KT135 frozen dossier comparison
+on:
+  push:
+    branches: [kt135-dossier-comparison]
+    paths: ['.github/workflows/kt135-dossier-comparison.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reproduce GIS and read original without changing the case
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir "$RUNNER_TEMP/kt135"
+          curl -fsSL https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js -o "$RUNNER_TEMP/kt135/turf.js"
+          node diagnostics/kt135-replay-gis.mjs "$RUNNER_TEMP/kt135/turf.js" "$RUNNER_TEMP/kt135/gis.json"
+          node diagnostics/kt135-read-original.mjs "$RUNNER_TEMP/kt135/p7.zip"
+          python3 diagnostics/kt135-unpack.py "$RUNNER_TEMP/kt135/p7.zip" "$RUNNER_TEMP/kt135"
