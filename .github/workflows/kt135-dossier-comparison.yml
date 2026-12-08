@@ -1,10 +1,10 @@
 name: KT135 frozen dossier comparison
 on:
   push:
-    branches: [kt135-dossier-comparison]
+    branches: [kt135-expert-acceptance]
     paths: ['.github/workflows/kt135-dossier-comparison.yml']
 permissions:
-  contents: read
+  contents: write
 jobs:
   compare:
     runs-on: ubuntu-latest
@@ -25,13 +25,42 @@ jobs:
           python3 diagnostics/kt135-unpack.py "$RUNNER_TEMP/kt135/p7.zip" "$RUNNER_TEMP/kt135"
       - name: Ensure PDF inspection tools are available
         run: command -v pdfinfo >/dev/null && command -v pdfseparate >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils)
+      - name: Establish one-time encrypted checkpoint transport
+        run: |
+          set -euo pipefail
+          umask 077
+          export GNUPGHOME="$RUNNER_TEMP/kt135/transport-key"
+          mkdir "$GNUPGHOME"
+          gpg --batch --passphrase '' --quick-generate-key "KT135 Actions $GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" rsa3072 encr 1d
+          gpg --batch --armor --export > "$RUNNER_TEMP/kt135/recipient.asc"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/kt135/transport.index"
+          key=$(git hash-object -w "$RUNNER_TEMP/kt135/recipient.asc")
+          git update-index --add --cacheinfo "100644,$key,recipient.asc"
+          tree=$(git write-tree)
+          commit=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$tree" -m "Ephemeral KT135 transport recipient for $GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT")
+          git push origin "$commit:refs/heads/kt135-transport-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - name: Verify and open the encrypted checkpoint
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          umask 077
+          folder="$RUNNER_TEMP/kt135"
+          export GNUPGHOME="$folder/transport-key"
+          ref="refs/heads/kt135-transport-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          until git fetch --quiet origin "$ref" && git cat-file -e FETCH_HEAD:checkpoint.tgz.gpg 2>/dev/null; do sleep 8; done
+          git show FETCH_HEAD:checkpoint.tgz.gpg > "$folder/checkpoint.tgz.gpg"
+          gpg --batch --output "$folder/checkpoint.tgz" --decrypt "$folder/checkpoint.tgz.gpg"
+          printf '%s  %s\n' 'a3a12735ea4374b91051c17e2d29d93281d8cb649aa0c0fa367400f5b6a1708a' "$folder/checkpoint.tgz" | sha256sum --check --status
+          mkdir "$folder/legacy"
+          tar --extract --gzip --file "$folder/checkpoint.tgz" -C "$folder/legacy" common-input.json gpt-6.2-astra.json gpt-6.2-sol.json
+          node diagnostics/kt135-compare.mjs "$folder" --resume-from "$folder/legacy"
       - name: Run both models at high with the same frozen primary evidence
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           umask 077
           status=0
-          node diagnostics/kt135-compare.mjs "$RUNNER_TEMP/kt135" > "$RUNNER_TEMP/kt135/run.log" 2>&1 || status=$?
+          node diagnostics/kt135-compare.mjs "$RUNNER_TEMP/kt135" --execute --resume-from "$RUNNER_TEMP/kt135/legacy" > "$RUNNER_TEMP/kt135/run.log" 2>&1 || status=$?
           grep '^::notice' "$RUNNER_TEMP/kt135/run.log" || true
           if (( status )); then
             grep -E '^(AssertionError|Error|SyntaxError|TypeError)' "$RUNNER_TEMP/kt135/run.log" | cut -c1-220 | while IFS= read -r line; do printf '::error title=KT135 run setup::%s\n' "$line"; done
@@ -46,31 +75,73 @@ jobs:
           test -d "$folder/report"
           export GNUPGHOME="$(mktemp -d)"
           gpg --batch --import checkpoints/kt134-2026-12-07/recipient.asc
-          tar -C "$folder/report" -czf - . | gpg --batch --trust-model always --encrypt \
+          tar -C "$folder/report" -czf - common-input.json gis.json gpt-6.2-astra.json gpt-6.2-sol.json measurements.json finance.json | gpg --batch --trust-model always --encrypt \
             -r A417226596744998EEA9A9D2CB71D97DEE76E7BB -o "$folder/expert-review.tar.gz.gpg"
-          sha256sum "$folder/expert-review.tar.gz.gpg" | cut -d' ' -f1
+          printf '::notice title=KT135 encrypted results digest::%s\n' "$(sha256sum "$folder/expert-review.tar.gz.gpg" | cut -d' ' -f1)"
+          tar -C "$folder/report" -czf - checkpoint | gpg --batch --trust-model always --encrypt \
+            -r A417226596744998EEA9A9D2CB71D97DEE76E7BB -o "$folder/resume-checkpoint.tar.gz.gpg"
           base64 -w 0 "$folder/expert-review.tar.gz.gpg" | fold -w 2800 > "$folder/encrypted-lines"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: KT135-encrypted-expert-review
-          path: ${{ runner.temp }}/kt135/expert-review.tar.gz.gpg
+          path: |
+            ${{ runner.temp }}/kt135/expert-review.tar.gz.gpg
+            ${{ runner.temp }}/kt135/resume-checkpoint.tar.gz.gpg
           if-no-files-found: error
-      - name: Transfer encrypted review parts 1 to 8
+      - if: always()
+        name: Transfer encrypted review parts 1 to 8
         run: |
           awk 'NR >= 1 && NR <= 8 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - name: Transfer encrypted review parts 9 to 16
+      - if: always()
+        name: Transfer encrypted review parts 9 to 16
         run: |
           awk 'NR >= 9 && NR <= 16 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - name: Transfer encrypted review parts 17 to 24
+      - if: always()
+        name: Transfer encrypted review parts 17 to 24
         run: |
           awk 'NR >= 17 && NR <= 24 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - name: Transfer encrypted review parts 25 to 32
+      - if: always()
+        name: Transfer encrypted review parts 25 to 32
         run: |
           awk 'NR >= 25 && NR <= 32 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - name: Transfer encrypted review parts 33 to 40
+      - if: always()
+        name: Transfer encrypted review parts 33 to 40
         run: |
           awk 'NR >= 33 && NR <= 40 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - name: Transfer encrypted review parts 41 to 48
+      - if: always()
+        name: Transfer encrypted review parts 41 to 48
         run: |
           awk 'NR >= 41 && NR <= 48 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
+      - if: always()
+        name: Transfer encrypted review parts 49 to 56
+        run: |
+          awk 'NR >= 49 && NR <= 56 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
+      - if: always()
+        name: Transfer encrypted review parts 57 to 64
+        run: |
+          awk 'NR >= 57 && NR <= 64 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
+      - if: always()
+        name: Transfer encrypted review parts 65 to 72
+        run: |
+          awk 'NR >= 65 && NR <= 72 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
+      - if: always()
+        name: Transfer encrypted review parts 73 to 80
+        run: |
+          awk 'NR >= 73 && NR <= 80 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
+      - if: always()
+        name: Transfer encrypted review parts 81 to 88
+        run: |
+          awk 'NR >= 81 && NR <= 88 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
+      - if: always()
+        name: Transfer encrypted review parts 89 to 96
+        run: |
+          awk 'NR >= 89 && NR <= 96 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
+      - if: always()
+        name: Transfer encrypted review parts 97 to 104
+        run: |
+          awk 'NR >= 97 && NR <= 104 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
+      - if: always()
+        name: Transfer encrypted review parts 105 to 112
+        run: |
+          awk 'NR >= 105 && NR <= 112 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
