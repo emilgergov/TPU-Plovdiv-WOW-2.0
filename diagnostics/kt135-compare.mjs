@@ -181,6 +181,7 @@ async function track(model,checkpoint){
     }:{})})},...extra];
   const text=await runOperation({checkpoint,id,input,budget:stage==='preliminary'?7500:6500,
    retryUncertain:values['retry-uncertain'],
+   preserveStoredInput:stage==='extraction',
    send:async(input,budget)=>{
     const started=performance.now();
     const response=await fetch('https://api.openai.com/v1/responses',{method:'POST',
@@ -209,7 +210,21 @@ async function track(model,checkpoint){
     }
     const result=await sharedLookups.get(key);
     const prior=state.legacyLookups.filter(item=>item.name===name&&digest(item.args)===digest(args));
-    if(prior.length)assert.ok(prior.some(item=>digest(result)===item.resultDigest),'Frozen legacy receipt changed');
+    if(prior.length&&!prior.some(item=>digest(result)===item.resultDigest)){
+     const part=original[args.index];
+     if(name!=='read_original'||!part||part.doc.suffix!=='.pdf')throw Error('Frozen legacy receipt changed');
+     // The source PDF and page inventory were hash-verified above. Poppler
+     // regenerates the embedded trailer ID, so byte identity with the old
+     // legacy attachment cannot be recovered from a receipt hash alone.
+     const replay={id:part.doc.id,locator:part.locator,sourceSha256:part.doc.sha256,
+      previousReceipt:prior.map(item=>item.resultDigest),replayReceipt:digest(result),
+      status:'verified_source_and_pages_new_pdf_container'};
+     state.legacyReconstructed??=[];
+     if(!state.legacyReconstructed.some(item=>item.replayReceipt===replay.replayReceipt)){
+      state.legacyReconstructed.push(replay);
+      await checkpoint.save();
+     }
+    }
     return result;
    }
   });

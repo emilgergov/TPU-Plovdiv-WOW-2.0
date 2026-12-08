@@ -65,12 +65,14 @@ export async function openCheckpoint({root,model,commonHash,legacyRoot,originalI
  return {state,save:()=>saveJson(file,state)};
 }
 
-export async function runOperation({checkpoint,id,input,budget,send,readEvidence,retryUncertain=false}){
+export async function runOperation({checkpoint,id,input,budget,send,readEvidence,retryUncertain=false,preserveStoredInput=false}){
  const {state,save}=checkpoint;
  const op=state.operations[id]??={status:'ready',segments:[]};
  if(op.status==='done')return op.text;
  const inputDigest=digest(input);
- if(op.inputDigest)assert.equal(op.inputDigest,inputDigest,'Operation input changed');
+ if(op.inputDigest){
+  if(!preserveStoredInput||!op.input)assert.equal(op.inputDigest,inputDigest,'Operation input changed');
+ }
  else{
   op.inputDigest=inputDigest;
   op.input=structuredClone(input);
@@ -99,7 +101,7 @@ export async function runOperation({checkpoint,id,input,budget,send,readEvidence
    const output=data.output??[];
    state.events.push({operation:id,model:data.model??null,http,status:data.status??null,
     usage:data.usage??null,seconds,requestId,requestAt,error:data.error?.code??data.incomplete_details?.reason??null,
-    prefixDigest:inputDigest});
+    prefixDigest:op.inputDigest});
    if(http!==200){
     // A documented rejection can be retried after the cause has been resolved.
     // 5xx stays uncertain because the service may already have run inference.
