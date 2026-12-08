@@ -1,0 +1,16 @@
+name: KT135 comparison evidence preflight
+on:
+  push:
+    branches: [kt135-dossier-preflight]
+    paths: ['.github/workflows/kt135-dossier-preflight.yml', 'diagnostics/kt135-dossier-preflight.mjs']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check one existing dossier and report only evidence availability
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node diagnostics/kt135-dossier-preflight.mjs
