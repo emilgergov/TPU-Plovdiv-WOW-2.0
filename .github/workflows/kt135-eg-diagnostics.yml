@@ -1,0 +1,86 @@
+name: KT135 EG read-only diagnostics
+on:
+  push:
+    branches: [kt135-eg-diagnostics]
+    paths: ['.github/workflows/kt135-eg-diagnostics.yml']
+permissions: {}
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    steps:
+      - name: Read active versions and test model access without dossier data
+        run: |
+          node --input-type=module <<'JS'
+          const base='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers';
+          const names=['tpu-plovdiv-ai-author-v27','tpu-plovdiv-kt134-eg-test'];
+          const notice=(title,value)=>console.log('::notice title='+title+'::'+JSON.stringify(value));
+          const safe=x=>typeof x==='string'&&/^[a-zA-Z0-9._-]{1,120}$/.test(x)?x:null;
+          async function get(url,token,body){
+            const r=await fetch(url,{headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},
+              method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000)});
+            return {http:r.status,data:await r.json().catch(()=>({}))};
+          }
+          async function worker(name){
+            if(!process.env.CF_TOKEN)return notice('Worker model binding',{name,status:'missing Actions credential'});
+            const path=base+'/scripts/'+name;
+            const cf=url=>get(url,process.env.CF_TOKEN);
+            const deployment=await cf(path+'/deployments');
+            const current=deployment.data.result?.deployments?.[0];
+            if(!current)return notice('Worker model binding',{name,status:'deployment query failed',http:deployment.http});
+            const rows=[];
+            for(const allocation of current.versions.filter(row=>row.percentage>0)){
+              const id=allocation.version_id;
+              const version=await cf(path+'/versions/'+id);
+              let bindings=version.data.result?.resources?.bindings;
+              let source='version resources';
+              if(!Array.isArray(bindings)){
+                const alternate=await cf(base+'/workers/'+name+'/versions/'+id);
+                bindings=alternate.data.result?.bindings;
+                source='version metadata';
+              }
+              if(!Array.isArray(bindings)&&allocation.percentage===100){
+                const settings=await cf(path+'/settings');
+                bindings=settings.data.result?.bindings;
+                source='script settings at 100% allocation';
+              }
+              const binding=Array.isArray(bindings)?bindings.find(x=>x.name==='KT134_STAGE45_MODEL'):null;
+              rows.push({id,percentage:allocation.percentage,source,versionHttp:version.http,
+                state:!Array.isArray(bindings)?'unavailable':!binding?'absent':binding.type==='plain_text'?'plain_text':'non-plain binding',
+                model:binding?.type==='plain_text'?safe(binding.text):null,
+                empty:binding?.type==='plain_text'&&binding.text==='',
+                keyBindingPresent:Array.isArray(bindings)?bindings.some(x=>x.name==='OPENAI_API_KEY'):null});
+            }
+            const after=await cf(path+'/deployments');
+            notice('Worker model binding',{name,deployment:current.id,stable:after.data.result?.deployments?.[0]?.id===current.id,rows});
+          }
+          await Promise.all(names.map(name=>worker(name).catch(error=>notice('Worker model binding',{name,transport:safe(error.name)}))));
+          const key=process.env.OPENAI_API_KEY;
+          if(!key){notice('OpenAI API access',{status:'OPENAI_API_KEY unavailable to Actions job'});process.exit(0);}
+          const models=['gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-terra'];
+          const api=(path,body)=>get('https://api.openai.com/v1/'+path,key,body);
+          const list=await api('models').catch(error=>({data:{},transport:safe(error.name)}));
+          const ids=list.data.data?.map(x=>safe(x.id)).filter(Boolean);
+          notice('OpenAI API catalog',{http:list.http,transport:list.transport,error:safe(list.data.error?.code),
+            count:ids?.length,ids,requested:models.map(model=>({model,listed:ids?ids.includes(model):null}))});
+          async function probe(model,effort){
+            try{
+              const {http,data}=await api('responses',{model,input:'Reply with the single word OK.',store:false,max_output_tokens:64,
+                ...(effort?{reasoning:{effort}}:{})});
+              const usage=data.usage;
+              notice('OpenAI synthetic response',{requested:model,effort:effort??'default',http,
+                model:safe(data.model),status:safe(data.status),error:safe(data.error?.code),parameter:safe(data.error?.param),
+                reason:safe(data.incomplete_details?.reason),usage:usage?{
+                  input_tokens:usage.input_tokens,output_tokens:usage.output_tokens,total_tokens:usage.total_tokens,
+                  reasoning_tokens:usage.output_tokens_details?.reasoning_tokens}:null});
+              return http===200;
+            }catch(error){notice('OpenAI synthetic response',{requested:model,effort:effort??'default',transport:safe(error.name)});return false;}
+          }
+          for(const model of models){
+            if(await probe(model)){
+              for(const effort of ['none','minimal','low','medium','high','xhigh','max','ultra'])await probe(model,effort);
+            }
+          }
+          JS
