@@ -1,7 +1,7 @@
 name: KT135 frozen dossier comparison
 on:
   push:
-    branches: [kt135-expert-acceptance]
+    branches: [kt135-acceptance-recovery]
     paths: ['.github/workflows/kt135-dossier-comparison.yml']
 permissions:
   contents: write
@@ -50,9 +50,11 @@ jobs:
           until git fetch --quiet origin "$ref" && git cat-file -e FETCH_HEAD:checkpoint.tgz.gpg 2>/dev/null; do sleep 8; done
           git show FETCH_HEAD:checkpoint.tgz.gpg > "$folder/checkpoint.tgz.gpg"
           gpg --batch --output "$folder/checkpoint.tgz" --decrypt "$folder/checkpoint.tgz.gpg"
-          printf '%s  %s\n' 'a3a12735ea4374b91051c17e2d29d93281d8cb649aa0c0fa367400f5b6a1708a' "$folder/checkpoint.tgz" | sha256sum --check --status
+          printf '%s  %s\n' '466ac0e35251d6183b624facde833a565a2757023a8e326adfbc095b21fc07c3' "$folder/checkpoint.tgz" | sha256sum --check --status
           mkdir "$folder/legacy"
           tar --extract --gzip --file "$folder/checkpoint.tgz" -C "$folder/legacy" common-input.json gpt-6.2-astra.json gpt-6.2-sol.json
+          mkdir -p "$folder/report"
+          tar --extract --gzip --file "$folder/checkpoint.tgz" -C "$folder/report" checkpoint
           node diagnostics/kt135-compare.mjs "$folder" --resume-from "$folder/legacy"
       - name: Run both models at high with the same frozen primary evidence
         env:
