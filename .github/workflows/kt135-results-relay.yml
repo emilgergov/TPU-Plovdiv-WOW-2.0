@@ -17,8 +17,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          until gh api "repos/$GITHUB_REPOSITORY/actions/runs/48303498616/artifacts" --jq '.artifacts[].name' | grep -Fxq 'KT135-Sol-Second-Encrypted'; do
-            status="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/48303498616" --jq '.status')"
+          until gh api "repos/$GITHUB_REPOSITORY/actions/runs/48321802115/artifacts" --jq '.artifacts[].name' | grep -Fxq 'KT135-Sol-Second-Encrypted'; do
+            status="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/48321802115" --jq '.status')"
             if [[ "$status" == completed ]]; then
               echo 'Encrypted results are absent from completed run.'
               exit 1
@@ -28,7 +28,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 48303498616
+          run-id: 48321802115
           name: KT135-Sol-Second-Encrypted
           path: ${{ runner.temp }}/encrypted
       - run: |
