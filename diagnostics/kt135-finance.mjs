@@ -44,3 +44,31 @@ export function comparisonFinance(commonHash,reports){
   totals:Object.values(totals),requests
  };
 }
+
+// Forecast the remaining run from the first Sol test and current cache telemetry.
+export function solBudgetStatus(reference, events, completed, balance=9.30){
+ const totals={spent:0,input:0,cached:0,remaining:0};
+ for(const event of events){
+  if(event.imported)continue;
+  const usage=event.usage;
+  if(!usage)continue;
+  const input=usage.input_tokens??0;
+  totals.input+=input;
+  totals.cached+=usage.input_tokens_details?.cached_tokens??0;
+ }
+ const current=comparisonFinance('',[{model:'gpt-6.2-sol',events:events.filter(event=>!event.imported)}]);
+ totals.spent=current.totals.reduce((sum,row)=>sum+row.estimatedUsd,0);
+ const rate=standardRates['gpt-6.2-sol'];
+ const cacheShare=totals.input>=100000?totals.cached/totals.input:null;
+ for(const row of reference){
+  if(row.model!=='gpt-6.2-sol'||row.imported||row.operation.startsWith('extraction:')||
+     completed.has(row.operation)||!row.usage)continue;
+  const input=row.usage.input_tokens??0;
+  const priorCache=row.usage.input_tokens_details?.cached_tokens??0;
+  const cached=cacheShare===null?priorCache:Math.min(priorCache,input*cacheShare);
+  const long=input>272000;
+  totals.remaining+=((input-cached)*(long?rate.longInput:rate.input)+cached*(long?rate.longCache:rate.cache)
+   +(row.usage.output_tokens??0)*(long?rate.longOutput:rate.output))/1e6;
+ }
+ return {...totals,cacheShare,balance,projected:totals.spent+totals.remaining};
+}

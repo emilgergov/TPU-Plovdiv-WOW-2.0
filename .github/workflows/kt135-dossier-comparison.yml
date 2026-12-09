@@ -5,6 +5,9 @@ on:
     paths: ['.github/workflows/kt135-dossier-comparison.yml']
 permissions:
   contents: write
+concurrency:
+  group: kt135-sol-second
+  cancel-in-progress: false
 jobs:
   compare:
     runs-on: ubuntu-latest
@@ -12,17 +15,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Reproduce GIS and read original without changing the case
+      - name: Read original without changing the case
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
           umask 077
           mkdir "$RUNNER_TEMP/kt135"
-          curl -fsSL https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js -o "$RUNNER_TEMP/kt135/turf.js"
-          node diagnostics/kt135-replay-gis.mjs "$RUNNER_TEMP/kt135/turf.js" "$RUNNER_TEMP/kt135/gis.json"
-          node diagnostics/kt135-read-original.mjs "$RUNNER_TEMP/kt135/p7.zip"
-          python3 diagnostics/kt135-unpack.py "$RUNNER_TEMP/kt135/p7.zip" "$RUNNER_TEMP/kt135"
+          node diagnostics/kt135-read-original.mjs "$RUNNER_TEMP/kt135/p7.zip" > "$RUNNER_TEMP/kt135/read.log" 2>&1
+          python3 diagnostics/kt135-unpack.py "$RUNNER_TEMP/kt135/p7.zip" "$RUNNER_TEMP/kt135" > "$RUNNER_TEMP/kt135/unpack.log" 2>&1
       - name: Ensure PDF inspection tools are available
         run: command -v pdfinfo >/dev/null && command -v pdfseparate >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils)
       - name: Establish one-time encrypted checkpoint transport
@@ -39,7 +40,7 @@ jobs:
           tree=$(git write-tree)
           commit=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$tree" -m "Ephemeral KT135 transport recipient for $GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT")
           git push origin "$commit:refs/heads/kt135-transport-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-      - name: Verify and open the encrypted checkpoint
+      - name: Verify and open the encrypted Sol inputs
         timeout-minutes: 12
         run: |
           set -euo pipefail
@@ -50,98 +51,35 @@ jobs:
           until git fetch --quiet origin "$ref" && git cat-file -e FETCH_HEAD:checkpoint.tgz.gpg 2>/dev/null; do sleep 8; done
           git show FETCH_HEAD:checkpoint.tgz.gpg > "$folder/checkpoint.tgz.gpg"
           gpg --batch --output "$folder/checkpoint.tgz" --decrypt "$folder/checkpoint.tgz.gpg"
-          printf '%s  %s\n' 'a3a12735ea4374b91051c17e2d29d93281d8cb649aa0c0fa367400f5b6a1708a' "$folder/checkpoint.tgz" | sha256sum --check --status
+          printf '%s  %s\n' '10fb3cbf5c7784006f7d15db03500e2f2b8c4e329f777a83ecec2fb7f5c0ac8a' "$folder/checkpoint.tgz" | sha256sum --check --status
           mkdir "$folder/legacy"
-          tar --extract --gzip --file "$folder/checkpoint.tgz" -C "$folder/legacy" common-input.json gpt-6.2-astra.json gpt-6.2-sol.json
-          node diagnostics/kt135-compare.mjs "$folder" --resume-from "$folder/legacy"
-      - name: Run both models at high with the same frozen primary evidence
+          tar --extract --gzip --file "$folder/checkpoint.tgz" -C "$folder/legacy" common-input.json gpt-6.2-sol.json finance.json gis.json
+          cp "$folder/legacy/gis.json" "$folder/gis.json"
+          node diagnostics/kt135-compare.mjs "$folder" --professional-path automatic --verify-inputs --resume-from "$folder/legacy" > "$folder/verify.log" 2>&1
+          echo 'Frozen input and Sol extraction fingerprints verified.'
+      - name: Run Sol at high and check the remaining credit before requests
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           umask 077
           status=0
-          node diagnostics/kt135-compare.mjs "$RUNNER_TEMP/kt135" --execute --resume-from "$RUNNER_TEMP/kt135/legacy" > "$RUNNER_TEMP/kt135/run.log" 2>&1 || status=$?
-          grep '^::notice' "$RUNNER_TEMP/kt135/run.log" || true
-          if (( status )); then
-            grep -E '^(AssertionError|Error|SyntaxError|TypeError)' "$RUNNER_TEMP/kt135/run.log" | cut -c1-220 | while IFS= read -r line; do printf '::error title=KT135 run setup::%s\n' "$line"; done
-            exit "$status"
-          fi
-      - name: Encrypt full expert outputs using the existing checkpoint recipient
+          folder="$RUNNER_TEMP/kt135"
+          node diagnostics/kt135-compare.mjs "$folder" --professional-path automatic --execute             --resume-from "$folder/legacy" --budget-reference "$folder/legacy/finance.json" > "$folder/run.log" 2>&1 || status=$?
+          grep '^::notice title=KT135 model checkpoint::' "$folder/run.log" || true
+          exit "$status"
+      - name: Encrypt Sol outputs and resume state with the existing recipient
         if: always()
         run: |
           set -euo pipefail
           umask 077
           folder="$RUNNER_TEMP/kt135"
-          test -d "$folder/report"
+          test -d "$folder/professional-v1-automatic"
           export GNUPGHOME="$(mktemp -d)"
           gpg --batch --import checkpoints/kt134-2026-12-07/recipient.asc
-          tar -C "$folder/report" -czf - common-input.json gis.json gpt-6.2-astra.json gpt-6.2-sol.json measurements.json finance.json | gpg --batch --trust-model always --encrypt \
-            -r A417226596744998EEA9A9D2CB71D97DEE76E7BB -o "$folder/expert-review.tar.gz.gpg"
-          printf '::notice title=KT135 encrypted results digest::%s\n' "$(sha256sum "$folder/expert-review.tar.gz.gpg" | cut -d' ' -f1)"
-          tar -C "$folder/report" -czf - checkpoint | gpg --batch --trust-model always --encrypt \
-            -r A417226596744998EEA9A9D2CB71D97DEE76E7BB -o "$folder/resume-checkpoint.tar.gz.gpg"
-          base64 -w 0 "$folder/expert-review.tar.gz.gpg" | fold -w 2800 > "$folder/encrypted-lines"
+          tar -C "$folder" -czf - professional-v1-automatic | gpg --batch --trust-model always --encrypt             -r A417226596744998EEA9A9D2CB71D97DEE76E7BB -o "$folder/kt135-sol-second.tar.gz.gpg"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: KT135-encrypted-expert-review
-          path: |
-            ${{ runner.temp }}/kt135/expert-review.tar.gz.gpg
-            ${{ runner.temp }}/kt135/resume-checkpoint.tar.gz.gpg
+          name: KT135-Sol-Second-Encrypted
+          path: ${{ runner.temp }}/kt135/kt135-sol-second.tar.gz.gpg
           if-no-files-found: error
-      - if: always()
-        name: Transfer encrypted review parts 1 to 8
-        run: |
-          awk 'NR >= 1 && NR <= 8 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - if: always()
-        name: Transfer encrypted review parts 9 to 16
-        run: |
-          awk 'NR >= 9 && NR <= 16 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - if: always()
-        name: Transfer encrypted review parts 17 to 24
-        run: |
-          awk 'NR >= 17 && NR <= 24 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - if: always()
-        name: Transfer encrypted review parts 25 to 32
-        run: |
-          awk 'NR >= 25 && NR <= 32 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - if: always()
-        name: Transfer encrypted review parts 33 to 40
-        run: |
-          awk 'NR >= 33 && NR <= 40 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - if: always()
-        name: Transfer encrypted review parts 41 to 48
-        run: |
-          awk 'NR >= 41 && NR <= 48 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - if: always()
-        name: Transfer encrypted review parts 49 to 56
-        run: |
-          awk 'NR >= 49 && NR <= 56 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - if: always()
-        name: Transfer encrypted review parts 57 to 64
-        run: |
-          awk 'NR >= 57 && NR <= 64 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - if: always()
-        name: Transfer encrypted review parts 65 to 72
-        run: |
-          awk 'NR >= 65 && NR <= 72 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - if: always()
-        name: Transfer encrypted review parts 73 to 80
-        run: |
-          awk 'NR >= 73 && NR <= 80 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - if: always()
-        name: Transfer encrypted review parts 81 to 88
-        run: |
-          awk 'NR >= 81 && NR <= 88 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - if: always()
-        name: Transfer encrypted review parts 89 to 96
-        run: |
-          awk 'NR >= 89 && NR <= 96 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - if: always()
-        name: Transfer encrypted review parts 97 to 104
-        run: |
-          awk 'NR >= 97 && NR <= 104 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"
-      - if: always()
-        name: Transfer encrypted review parts 105 to 112
-        run: |
-          awk 'NR >= 105 && NR <= 112 { printf "::notice title=KT135 encrypted part %04d::%s\n", NR, $0 }' "$RUNNER_TEMP/kt135/encrypted-lines"

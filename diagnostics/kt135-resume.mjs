@@ -16,7 +16,7 @@ export async function saveJson(path,value){
 const textOf=output=>output.flatMap(item=>item.content??[])
  .filter(item=>item.type==='output_text').map(item=>item.text).join('\n').trim();
 
-export async function openCheckpoint({root,model,commonHash,legacyRoot,originalIndex}){
+export async function openCheckpoint({root,model,commonHash,legacyRoot,originalIndex,evidenceOnly=false}){
  await mkdir(root,{recursive:true,mode:0o700});
  const file=join(root,model+'.json');
  const existing=await readJson(file);
@@ -32,7 +32,13 @@ export async function openCheckpoint({root,model,commonHash,legacyRoot,originalI
   assert.ok(legacy,'Legacy model report unavailable');
   assert.equal(legacy.model,model);
   assert.equal(legacy.commonHash,commonHash,'Legacy evidence changed');
-  for(const [index,row] of legacy.rows.filter(row=>row.stage==='extraction').entries()){
+  const rows=legacy.rows??(evidenceOnly&&legacy.completed&&legacy.events
+   ? legacy.completed.filter(row=>/^extraction:[0-9]+$/.test(row.id)).map(row=>({
+    stage:'extraction',index:Number(row.id.split(':')[1]),model,status:'completed',text:row.text
+   })) : null);
+  assert.ok(Array.isArray(rows),'Unsupported saved model report');
+  for(const [position,row] of rows.filter(row=>row.stage==='extraction').entries()){
+   const index=row.index??position;
    const original=originalIndex[index];
    assert.ok(original&&row.model===model&&typeof row.text==='string','Legacy extraction lacks a verified source');
    if(row.status==='completed'&&row.text.trim()){
@@ -41,9 +47,9 @@ export async function openCheckpoint({root,model,commonHash,legacyRoot,originalI
     state.operations['extraction:'+index]={status:'ready',segments:[row.text],imported:true,source:original};
    }else throw Error('Unsupported legacy extraction result');
   }
-  state.events=legacy.rows.map(({text,toolTrace,...event})=>({...event,imported:true}));
+  state.events=(legacy.events??rows).map(({text,toolTrace,...event})=>({...event,imported:true}));
   const seen=new Set();
-  for(const row of legacy.rows.filter(row=>row.stage==='preliminary')){
+  for(const row of rows.filter(row=>row.stage==='preliminary')){
    for(const item of row.toolTrace??[]){
     if(!item.name)continue;
     const fingerprint=digest([item.name,item.args,item.resultDigest]);
@@ -54,8 +60,8 @@ export async function openCheckpoint({root,model,commonHash,legacyRoot,originalI
   }
   // Old reports kept fingerprints, not API output items. A legacy tool round
   // with no final text cannot be reattached to a store:false conversation.
-  state.legacyPreliminaryNeedsContinuation=state.legacyLookups.length>0;
-  for(const row of legacy.rows.filter(row=>row.stage!=='extraction'&&row.status==='completed'&&!row.toolRound&&row.text?.trim())){
+  state.legacyPreliminaryNeedsContinuation=!evidenceOnly&&state.legacyLookups.length>0;
+  for(const row of rows.filter(row=>!evidenceOnly&&row.stage!=='extraction'&&row.status==='completed'&&!row.toolRound&&row.text?.trim())){
    assert.ok(!state.operations[row.stage],'Ambiguous legacy stage');
    assert.equal(row.model,model);
    state.operations[row.stage]={status:'done',text:row.text,imported:true};
@@ -65,7 +71,7 @@ export async function openCheckpoint({root,model,commonHash,legacyRoot,originalI
  return {state,save:()=>saveJson(file,state)};
 }
 
-export async function runOperation({checkpoint,id,input,budget,send,readEvidence,retryUncertain=false}){
+export async function runOperation({checkpoint,id,input,budget,send,readEvidence,beforeSend,retryUncertain=false}){
  const {state,save}=checkpoint;
  const op=state.operations[id]??={status:'ready',segments:[]};
  if(op.status==='done')return op.text;
@@ -83,6 +89,10 @@ export async function runOperation({checkpoint,id,input,budget,send,readEvidence
  }
  for(;;){
   if(op.status==='ready'){
+   if(beforeSend){
+    await save();
+    await beforeSend();
+   }
    op.status='sending';
    await save();
    const requestAt=new Date().toISOString();

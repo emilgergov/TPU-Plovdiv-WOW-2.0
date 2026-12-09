@@ -5,13 +5,14 @@ import {join,resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {digest,openCheckpoint,readJson,runOperation,saveJson} from './kt135-resume.mjs';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {comparisonFinance} from './kt135-finance.mjs';
+import {professionalSystem,professionalTasks,runProfessionalStages} from './kt135-professional.mjs';
+import {comparisonFinance,solBudgetStatus} from './kt135-finance.mjs';
 import {makeEvidenceTools} from './kt135-evidence-tools.mjs';
 import {KT109_ROUTE_CATALOG} from '../cloudflare/ai-author-v27/src/kt109-route-catalog.mjs';
 import {getLegalContext} from '../cloudflare/ai-author-v27/src/legal-v11-loader.mjs';
 
 const {positionals,values}=parseArgs({allowPositionals:true,options:{
- execute:{type:'boolean'},'resume-from':{type:'string'},'retry-uncertain':{type:'boolean'}
+ execute:{type:'boolean'},'verify-inputs':{type:'boolean'},'professional-path':{type:'string'},'budget-reference':{type:'string'},'resume-from':{type:'string'},'retry-uncertain':{type:'boolean'}
 }});
 assert.equal(positionals.length,1,'Specify one protected working directory');
 const directory=resolve(positionals[0]);
@@ -25,18 +26,21 @@ if(process.env.KT135_COMPARISON_LOCK!==directory){
  process.exit(lock.status??1);
 }
 const legacyRoot=values['resume-from']&&resolve(values['resume-from']);
-const models=['gpt-6.2-astra','gpt-6.2-sol'];
+const mechanism=values['professional-path'];
+assert.ok(!mechanism||['classic','automatic'].includes(mechanism),'Unknown KT135 mechanism');
+const models=mechanism?['gpt-6.2-sol']:['gpt-6.2-astra','gpt-6.2-sol'];
 const path=name=>join(directory,name);
-const reportDir=path('report');
+const reportDir=mechanism?path('professional-v1-'+mechanism):path('report');
 await mkdir(reportDir,{recursive:true,mode:0o700});
-if(!values.execute){
+assert.ok(!(values.execute&&values['verify-inputs']),'Choose either verification or execution');
+if(!values.execute&&!values['verify-inputs']){
  assert.ok(legacyRoot,'For an offline import specify --resume-from');
  const common=await readJson(join(legacyRoot,'common-input.json'));
  assert.ok(common?.originalIndex,'Saved evidence inventory unavailable');
  const imported=[];
  for(const model of models){
   const {state}=await openCheckpoint({root:join(reportDir,'checkpoint'),model,
-    commonHash:digest(common),legacyRoot,originalIndex:common.originalIndex});
+    commonHash:digest(common),legacyRoot,evidenceOnly:Boolean(mechanism),originalIndex:common.originalIndex});
   imported.push({model,events:state.events});
   console.log(JSON.stringify({model,commonHash:state.commonHash,
     operations:Object.entries(state.operations).map(([id,op])=>({id,status:op.status})),
@@ -54,7 +58,7 @@ const gis=await json('gis.json').catch(error=>{
 });
 assert.ok(Array.isArray(gis.parcels));
 
-assert.ok(process.env.OPENAI_API_KEY);
+if(values.execute)assert.ok(process.env.OPENAI_API_KEY,'Authenticated OpenAI runtime required');
 const archiveSHA256='8d3851affd72fb44b4d663920196e00ec317c8e45d36fc16c6ad6b0ce965226c';
 // Include all groups selected by the approved loader. Freeze before either model runs.
 const law=await getLegalContext({archiveSHA256,caseTexts:[
@@ -155,8 +159,17 @@ const prefix={
 const legalEntries=new Map(fullLaw.map(item=>[item.id,item.text]));
 const sharedLookups=new Map();
 const checkpoints=await Promise.all(models.map(model=>openCheckpoint({
- root:join(reportDir,'checkpoint'),model,commonHash,legacyRoot,originalIndex:sources.originalIndex
+ root:join(reportDir,'checkpoint'),model,commonHash,legacyRoot,evidenceOnly:Boolean(mechanism),originalIndex:sources.originalIndex
 })));
+if(values['verify-inputs']){
+ console.log(JSON.stringify({commonHash,originalPortions:original.length,panels:common.panels.length,
+  legalProvisions:fullLaw.length,models:checkpoints.map(({state})=>({
+   model:state.model,reusedExtractions:Object.keys(state.operations).filter(id=>id.startsWith('extraction:')).length
+  }))}));
+ process.exit(0);
+}
+const budgetReference=values['budget-reference']&&await readJson(resolve(values['budget-reference']));
+if(mechanism&&values.execute)assert.ok(budgetReference?.requests?.length,'Sol budget baseline required');
 async function track(model,checkpoint){
  const {state}=checkpoint;
  const saved=new Map(legalEntries);
@@ -169,11 +182,16 @@ async function track(model,checkpoint){
  for(const [id,op] of Object.entries(state.operations)){
   if(op.status==='done')add(id,op.text,op.source);
  }
+ function budgetStatus(){
+  if(!budgetReference)return null;
+  const completed=new Set(Object.entries(state.operations).filter(([,op])=>op.status==='done').map(([id])=>id));
+  return solBudgetStatus(budgetReference.requests,state.events,completed);
+ }
  async function ask(id,stage,extra=[],visible=null){
   const visibleSaved=new Map([...saved].filter(([key])=>visible===null||visible(key)));
-  const input=[{role:'system',content:commonSystem},
+  const input=[{role:'system',content:mechanism?commonSystem+'\n\n'+professionalSystem:commonSystem},
    {role:'user',content:JSON.stringify(prefix)},
-   {role:'user',content:JSON.stringify({task:stageInstructions[stage],
+   {role:'user',content:JSON.stringify({task:(mechanism&&professionalTasks[stage])||stageInstructions[stage],
     saved:evidenceIndex(visibleSaved).map(item=>({...item,source:metadata.get(item.id)})),
     ...(stage==='preliminary'&&state.legacyPreliminaryNeedsContinuation?{
      previousLookups:state.legacyLookups,
@@ -181,6 +199,10 @@ async function track(model,checkpoint){
     }:{})})},...extra];
   const text=await runOperation({checkpoint,id,input,budget:stage==='preliminary'?7500:6500,
    retryUncertain:values['retry-uncertain'],
+   beforeSend:()=>{
+    const cost=budgetStatus();
+    if(cost&&cost.projected>cost.balance)throw Error('KT135_BUDGET_FORECAST_PAUSE');
+   },
    send:async(input,budget)=>{
     const started=performance.now();
     const response=await fetch('https://api.openai.com/v1/responses',{method:'POST',
@@ -226,6 +248,7 @@ async function track(model,checkpoint){
   }
  }
  let stop=null;
+ let reviewDiagnostic=null;
  try{
   for(const [index,item] of original.entries()){
    const id='extraction:'+index;
@@ -234,24 +257,31 @@ async function track(model,checkpoint){
    ],key=>allowed.has(key));
    add(id,state.operations[id].text,{id:item.doc.id,locator:item.locator});
   }
-  const preliminary=await review('preliminary',key=>allowed.has(key)||key.startsWith('extraction:'));
-  await ask('subject','subject',[],key=>allowed.has(key)||key.startsWith('extraction:'));
-  await ask('qualification','qualification',[],key=>allowed.has(key)||key.startsWith('extraction:')||key==='subject');
-  await ask('author','author',[],key=>key!=='preliminary'&&key!=='comparison'&&key!=='document');
-  const comparison=preliminary??await review('comparison',key=>key!=='document');
-  await ask('document','document',comparison?[{role:'user',content:JSON.stringify(comparison)}]:[]);
+  if(mechanism)reviewDiagnostic=await runProfessionalStages({mechanism,ask,review});
+  else{
+   const preliminary=await review('preliminary',key=>allowed.has(key)||key.startsWith('extraction:'));
+   await ask('subject','subject',[],key=>allowed.has(key)||key.startsWith('extraction:'));
+   await ask('qualification','qualification',[],key=>allowed.has(key)||key.startsWith('extraction:')||key==='subject');
+   await ask('author','author',[],key=>key!=='preliminary'&&key!=='comparison'&&key!=='document');
+   const comparison=preliminary??await review('comparison',key=>key!=='document');
+   await ask('document','document',comparison?[{role:'user',content:JSON.stringify(comparison)}]:[]);
+  }
  }catch(error){stop={type:error.name,message:error.message};}
  const completed=Object.entries(state.operations).filter(([,op])=>op.status==='done')
   .map(([id,op])=>({id,text:op.text,imported:op.imported??false}));
  const complete=original.every((_,index)=>state.operations['extraction:'+index]?.status==='done')&&
   ['preliminary','subject','qualification','author','comparison','document'].every(id=>state.operations[id]?.status==='done');
- await saveJson(join(reportDir,model+'.json'),{model,commonHash,completed,events:state.events,stop,complete});
- return {model,events:state.events,complete,paused:stop!==null};
+ const pendingDocument=state.operations.document;
+ const incompleteDocument=mechanism&&pendingDocument&&pendingDocument.status!=='done'
+  ? {status:'incomplete',segments:pendingDocument.segments} : null;
+ await saveJson(join(reportDir,model+'.json'),{model,commonHash,completed,events:state.events,stop,complete,
+  ...(mechanism?{mechanism,reviewDiagnostic,incompleteDocument,budget:budgetStatus()}: {})});
+ return {model,events:state.events,complete,paused:stop!==null,budget:budgetStatus(),budgetPaused:stop?.message==='KT135_BUDGET_FORECAST_PAUSE'};
 }
 const reports=await Promise.all(models.map((model,index)=>track(model,checkpoints[index])));
 await saveJson(join(reportDir,'measurements.json'),{commonHash,reports});
 await saveJson(join(reportDir,'finance.json'),comparisonFinance(commonHash,reports));
 for(const report of reports)console.log('::notice title=KT135 model checkpoint::'+JSON.stringify({
- model:report.model,complete:report.complete,paused:report.paused,requests:report.events.filter(event=>!event.imported).length
+ model:report.model,complete:report.complete,paused:report.paused,budgetPaused:report.budgetPaused,budget:report.budget,requests:report.events.filter(event=>!event.imported).length
 }));
 if(reports.some(report=>!report.complete))process.exitCode=2;
