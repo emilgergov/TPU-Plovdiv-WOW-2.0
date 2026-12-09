@@ -22,6 +22,7 @@ jobs:
           set -euo pipefail
           umask 077
           mkdir "$RUNNER_TEMP/kt135"
+          curl -fsSL https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js -o "$RUNNER_TEMP/kt135/turf.js"
           node diagnostics/kt135-read-original.mjs "$RUNNER_TEMP/kt135/p7.zip" > "$RUNNER_TEMP/kt135/read.log" 2>&1
           python3 diagnostics/kt135-unpack.py "$RUNNER_TEMP/kt135/p7.zip" "$RUNNER_TEMP/kt135" > "$RUNNER_TEMP/kt135/unpack.log" 2>&1
       - name: Ensure PDF inspection tools are available
@@ -51,21 +52,21 @@ jobs:
           until git fetch --quiet origin "$ref" && git cat-file -e FETCH_HEAD:checkpoint.tgz.gpg 2>/dev/null; do sleep 8; done
           git show FETCH_HEAD:checkpoint.tgz.gpg > "$folder/checkpoint.tgz.gpg"
           gpg --batch --output "$folder/checkpoint.tgz" --decrypt "$folder/checkpoint.tgz.gpg"
-          printf '%s  %s\n' 'e804a70ab8935baaedaa9818bb00739d65d353e07fbb3744ef041e60eb23b099' "$folder/checkpoint.tgz" | sha256sum --check --status
+          printf '%s  %s\n' '28ba22be54ad251ab4f3584a07c93098417ddcf90a5936adc5e9c65b20766a88' "$folder/checkpoint.tgz" | sha256sum --check --status
           mkdir "$folder/legacy"
-          tar --extract --gzip --file "$folder/checkpoint.tgz" -C "$folder/legacy" common-input.json gpt-6.2-sol.json finance.json gis.json professional-v1-automatic/checkpoint
-          mv "$folder/legacy/professional-v1-automatic" "$folder/professional-v1-automatic"
+          tar --extract --gzip --file "$folder/checkpoint.tgz" -C "$folder/legacy" common-input.json finance.json gis.json
           cp "$folder/legacy/gis.json" "$folder/gis.json"
-          node diagnostics/kt135-compare.mjs "$folder" --professional-path automatic --verify-inputs --resume-from "$folder/legacy" > "$folder/verify.log" 2>&1
-          echo 'Frozen input and Sol extraction fingerprints verified.'
-      - name: Resume Sol at high and record API usage
+          node diagnostics/kt135-compare.mjs "$folder" --professional-path automatic --verify-inputs > "$folder/verify.log" 2>&1
+          cmp -s "$folder/legacy/common-input.json" "$folder/professional-v2-automatic/common-input.json"
+          echo 'Frozen input fingerprints verified.'
+      - name: Run Sol at high and record API usage
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           umask 077
           status=0
           folder="$RUNNER_TEMP/kt135"
-          node diagnostics/kt135-compare.mjs "$folder" --professional-path automatic --execute             --resume-from "$folder/legacy" --budget-reference "$folder/legacy/finance.json" > "$folder/run.log" 2>&1 || status=$?
+          node diagnostics/kt135-compare.mjs "$folder" --professional-path automatic --execute             --budget-reference "$folder/legacy/finance.json" > "$folder/run.log" 2>&1 || status=$?
           grep '^::notice title=KT135 model checkpoint::' "$folder/run.log" || true
           exit "$status"
       - name: Encrypt Sol outputs and resume state with the existing recipient
@@ -74,10 +75,10 @@ jobs:
           set -euo pipefail
           umask 077
           folder="$RUNNER_TEMP/kt135"
-          test -d "$folder/professional-v1-automatic"
+          test -d "$folder/professional-v2-automatic"
           export GNUPGHOME="$(mktemp -d)"
           gpg --batch --import checkpoints/kt134-2026-12-07/recipient.asc
-          tar -C "$folder" -czf - professional-v1-automatic | gpg --batch --trust-model always --encrypt             -r A417226596744998EEA9A9D2CB71D97DEE76E7BB -o "$folder/kt135-sol-second.tar.gz.gpg"
+          tar -C "$folder" -czf - professional-v2-automatic | gpg --batch --trust-model always --encrypt             -r A417226596744998EEA9A9D2CB71D97DEE76E7BB -o "$folder/kt135-sol-second.tar.gz.gpg"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

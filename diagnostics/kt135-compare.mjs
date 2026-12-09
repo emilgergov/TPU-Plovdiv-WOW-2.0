@@ -12,7 +12,7 @@ import {KT109_ROUTE_CATALOG} from '../cloudflare/ai-author-v27/src/kt109-route-c
 import {getLegalContext} from '../cloudflare/ai-author-v27/src/legal-v11-loader.mjs';
 
 const {positionals,values}=parseArgs({allowPositionals:true,options:{
- execute:{type:'boolean'},'verify-inputs':{type:'boolean'},'professional-path':{type:'string'},'budget-reference':{type:'string'},'resume-from':{type:'string'},'retry-uncertain':{type:'boolean'}
+ execute:{type:'boolean'},'verify-inputs':{type:'boolean'},'professional-path':{type:'string'},'expert-panel':{type:'string'},'budget-reference':{type:'string'},'resume-from':{type:'string'},'retry-uncertain':{type:'boolean'}
 }});
 assert.equal(positionals.length,1,'Specify one protected working directory');
 const directory=resolve(positionals[0]);
@@ -28,9 +28,13 @@ if(process.env.KT135_COMPARISON_LOCK!==directory){
 const legacyRoot=values['resume-from']&&resolve(values['resume-from']);
 const mechanism=values['professional-path'];
 assert.ok(!mechanism||['classic','automatic'].includes(mechanism),'Unknown KT135 mechanism');
+const expertPanel=values['expert-panel']===undefined?undefined:Number(values['expert-panel']);
+assert.ok(expertPanel===undefined||(mechanism&&KT109_ROUTE_CATALOG.some(panel=>Number(panel.id)===expertPanel)),
+ 'Expert selection must match an existing procedure panel');
+const documentId=expertPanel===undefined?'document':'document:'+expertPanel;
 const models=mechanism?['gpt-6.2-sol']:['gpt-6.2-astra','gpt-6.2-sol'];
 const path=name=>join(directory,name);
-const reportDir=mechanism?path('professional-v1-'+mechanism):path('report');
+const reportDir=mechanism?path('professional-v2-'+mechanism):path('report');
 await mkdir(reportDir,{recursive:true,mode:0o700});
 assert.ok(!(values.execute&&values['verify-inputs']),'Choose either verification or execution');
 if(!values.execute&&!values['verify-inputs']){
@@ -189,7 +193,7 @@ async function track(model,checkpoint){
  }
  async function ask(id,stage,extra=[],visible=null){
   const visibleSaved=new Map([...saved].filter(([key])=>visible===null||visible(key)));
-  const input=[{role:'system',content:mechanism?commonSystem+'\n\n'+professionalSystem:commonSystem},
+  const input=[{role:'system',content:mechanism?professionalSystem:commonSystem},
    {role:'user',content:JSON.stringify(prefix)},
    {role:'user',content:JSON.stringify({task:(mechanism&&professionalTasks[stage])||stageInstructions[stage],
     saved:evidenceIndex(visibleSaved).map(item=>({...item,source:metadata.get(item.id)})),
@@ -253,7 +257,7 @@ async function track(model,checkpoint){
    ],key=>allowed.has(key));
    add(id,state.operations[id].text,{id:item.doc.id,locator:item.locator});
   }
-  if(mechanism)reviewDiagnostic=await runProfessionalStages({mechanism,ask,review});
+  if(mechanism)reviewDiagnostic=await runProfessionalStages({mechanism,ask,review,expertPanel});
   else{
    const preliminary=await review('preliminary',key=>allowed.has(key)||key.startsWith('extraction:'));
    await ask('subject','subject',[],key=>allowed.has(key)||key.startsWith('extraction:'));
@@ -266,18 +270,18 @@ async function track(model,checkpoint){
  const completed=Object.entries(state.operations).filter(([,op])=>op.status==='done')
   .map(([id,op])=>({id,text:op.text,imported:op.imported??false}));
  const complete=original.every((_,index)=>state.operations['extraction:'+index]?.status==='done')&&
-  ['preliminary','subject','qualification','author','comparison','document'].every(id=>state.operations[id]?.status==='done');
- const pendingDocument=state.operations.document;
+  ['preliminary','subject','qualification','author','comparison',documentId].every(id=>state.operations[id]?.status==='done');
+ const pendingDocument=state.operations[documentId];
  const incompleteDocument=mechanism&&pendingDocument&&pendingDocument.status!=='done'
   ? {status:'incomplete',segments:pendingDocument.segments} : null;
  await saveJson(join(reportDir,model+'.json'),{model,commonHash,completed,events:state.events,stop,complete,
   ...(mechanism?{mechanism,reviewDiagnostic,incompleteDocument,budget:budgetStatus()}: {})});
- return {model,events:state.events,complete,paused:stop!==null,budget:budgetStatus(),budgetPaused:stop?.message==='KT135_BUDGET_FORECAST_PAUSE'};
+ return {model,events:state.events,complete,paused:stop!==null,budget:budgetStatus()};
 }
 const reports=await Promise.all(models.map((model,index)=>track(model,checkpoints[index])));
 await saveJson(join(reportDir,'measurements.json'),{commonHash,reports});
 await saveJson(join(reportDir,'finance.json'),comparisonFinance(commonHash,reports));
 for(const report of reports)console.log('::notice title=KT135 model checkpoint::'+JSON.stringify({
- model:report.model,complete:report.complete,paused:report.paused,budgetPaused:report.budgetPaused,budget:report.budget,requests:report.events.filter(event=>!event.imported).length
+ model:report.model,complete:report.complete,paused:report.paused,budget:report.budget,requests:report.events.filter(event=>!event.imported).length
 }));
 if(reports.some(report=>!report.complete))process.exitCode=2;
