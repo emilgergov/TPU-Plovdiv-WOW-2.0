@@ -51,13 +51,14 @@ jobs:
           until git fetch --quiet origin "$ref" && git cat-file -e FETCH_HEAD:checkpoint.tgz.gpg 2>/dev/null; do sleep 8; done
           git show FETCH_HEAD:checkpoint.tgz.gpg > "$folder/checkpoint.tgz.gpg"
           gpg --batch --output "$folder/checkpoint.tgz" --decrypt "$folder/checkpoint.tgz.gpg"
-          printf '%s  %s\n' '10fb3cbf5c7784006f7d15db03500e2f2b8c4e329f777a83ecec2fb7f5c0ac8a' "$folder/checkpoint.tgz" | sha256sum --check --status
+          printf '%s  %s\n' 'e804a70ab8935baaedaa9818bb00739d65d353e07fbb3744ef041e60eb23b099' "$folder/checkpoint.tgz" | sha256sum --check --status
           mkdir "$folder/legacy"
-          tar --extract --gzip --file "$folder/checkpoint.tgz" -C "$folder/legacy" common-input.json gpt-6.2-sol.json finance.json gis.json
+          tar --extract --gzip --file "$folder/checkpoint.tgz" -C "$folder/legacy" common-input.json gpt-6.2-sol.json finance.json gis.json professional-v1-automatic/checkpoint
+          mv "$folder/legacy/professional-v1-automatic" "$folder/professional-v1-automatic"
           cp "$folder/legacy/gis.json" "$folder/gis.json"
           node diagnostics/kt135-compare.mjs "$folder" --professional-path automatic --verify-inputs --resume-from "$folder/legacy" > "$folder/verify.log" 2>&1
           echo 'Frozen input and Sol extraction fingerprints verified.'
-      - name: Run Sol at high and check the remaining credit before requests
+      - name: Resume Sol at high and record API usage
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |

@@ -199,10 +199,6 @@ async function track(model,checkpoint){
     }:{})})},...extra];
   const text=await runOperation({checkpoint,id,input,budget:stage==='preliminary'?7500:6500,
    retryUncertain:values['retry-uncertain'],
-   beforeSend:()=>{
-    const cost=budgetStatus();
-    if(cost&&cost.projected>cost.balance)throw Error('KT135_BUDGET_FORECAST_PAUSE');
-   },
    send:async(input,budget)=>{
     const started=performance.now();
     const response=await fetch('https://api.openai.com/v1/responses',{method:'POST',
