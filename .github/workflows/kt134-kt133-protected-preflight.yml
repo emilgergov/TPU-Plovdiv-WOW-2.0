@@ -1,0 +1,331 @@
+name: KT134 portal encrypted hotfix staging
+'on':
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Reviewed immutable staging workflow commit (full SHA)
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency: wow-public-worker-rollout
+jobs:
+  inspect:
+    if: >-
+      github.repository == 'emilgergov/TPU-Plovdiv-WOW-2.0' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/kt134-339c0bd9-e5bstage01' &&
+      github.actor == github.repository_owner && github.run_attempt == '1' &&
+      github.sha == inputs.expected_sha &&
+      github.workflow_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Verify the reviewed staging workflow
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$GITHUB_SHA" && "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" ]]
+          [[ "$GITHUB_ACTOR" == "$GITHUB_REPOSITORY_OWNER" && "$GITHUB_REF" == refs/heads/kt134-339c0bd9-e5bstage01 ]]
+      - name: Prepare single-use transport recipient
+        id: transport
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node --input-type=module 2>/dev/null <<'JS'
+          import {generateKeyPairSync} from 'node:crypto';
+          import {writeFileSync,appendFileSync} from 'node:fs';
+          const {privateKey,publicKey}=generateKeyPairSync('x25519');
+          writeFileSync(process.env.RUNNER_TEMP+'/transfer.pk8',privateKey.export({format:'der',type:'pkcs8'}),{mode:0o600,flag:'wx'});
+          writeFileSync(process.env.RUNNER_TEMP+'/transfer.txt','KT134 '+process.env.GITHUB_RUN_ID);
+          appendFileSync(process.env.GITHUB_OUTPUT,'recipient='+publicKey.export({type:'spki',format:'der'}).toString('base64url')+'\n');
+          JS
+      - name: Advertise public transport recipient for this run
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kt134-transport-${{ steps.transport.outputs.recipient }}
+          path: ${{ runner.temp }}/transfer.txt
+          retention-days: 1
+      - name: Confirm encrypted single-worker delivery and full approved candidate SHA
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cat > "$RUNNER_TEMP/control.json" <<'END_FILE'
+          {
+            "ref": "kt134-339c0bd9-e5bstage01",
+            "role": "portal",
+            "candidate": "bd4463031bd7ac0eeefa38b866b697e5182c3835",
+            "target": {
+              "worker": "tpu-plovdiv-kt134-test",
+              "baseVersion": "8803634b-8826-4fa4-a59a-d6c56366e6ff",
+              "sha256": "12a475a33653de592a269a54f639926ebd41ea2dc398c5e96587c6c02d56716c",
+              "modules": [
+                {
+                  "module": "28f511c4b8f19b22dd8175392a24ab21dbf2a9b7-KT134_AUTO_VISUAL_DEMO.html",
+                  "sha256": "f168d35a7e09be69a47adbc9e249c8613f4b9a10820f2ed7c12d2f2c75da8487"
+                },
+                {
+                  "module": "53a67032164f2d48ecd6dc6fe0101faa9adbad6f-KT134_PROTECTED_INTEGRATION_UI.html",
+                  "sha256": "53a67032164f2d48ecd6dc6fe0101faa9adbad6f557bca9e9e8f64619c3982af"
+                },
+                {
+                  "module": "6e2b9475f6eba9c89418802b2adc2233867d4666-KT134_EMBEDDED_DASHBOARD.html",
+                  "sha256": "9103ef3e13d828fca55f29c8c4d19ae7431b47282c2c3d8422c984caeabfa328"
+                },
+                {
+                  "module": "8388b03bef223bce91845adfdbcfdba16b8b3b0d-KT134_CINEMATIC_DASHBOARD_PREVIEW.html",
+                  "sha256": "c64bf2ef6e78bad8903295146bdf47c2b70ac9cd4a6d6aab91337af22558be38"
+                },
+                {
+                  "module": "a9add6473d4f5c0fa45f98f64aabdcbcdbd6cce9-KT134_CINEMATIC_PORTAL_PREVIEW.html",
+                  "sha256": "d61d726c680d1a6958c2f70ac715e7cc65c240d83fc90045eea19739d5098ad4"
+                },
+                {
+                  "module": "c14fce24a4ce33217ef03dd547e52f00daf3db98-KT134_CINEMATIC_AUTOMATIC_PREVIEW.html",
+                  "sha256": "c14fce24a4ce33217ef03dd547e52f00daf3db98bddbf1dd2a4c3aec1f8dfcdd"
+                },
+                {
+                  "module": "df364b7453dcc9e8a5df4664c7c8651515d5ec1e-KT134_TEST_PROEKT_OTGOVOR_VAZRAZHENIE.docx",
+                  "sha256": "9313a3441560472938e98137464b4dd83ec5087d837da421a3d3d70f3fb2e8a9"
+                },
+                {
+                  "module": "kt134-kt125-bridge-staging-worker.js",
+                  "sha256": "02074a656554a615a479f3040dd463f7410857e1da3870d1cf3ab1872051e287"
+                }
+              ]
+            },
+            "previousModules": [
+              {
+                "module": "28f511c4b8f19b22dd8175392a24ab21dbf2a9b7-KT134_AUTO_VISUAL_DEMO.html",
+                "sha256": "f168d35a7e09be69a47adbc9e249c8613f4b9a10820f2ed7c12d2f2c75da8487"
+              },
+              {
+                "module": "53a67032164f2d48ecd6dc6fe0101faa9adbad6f-KT134_PROTECTED_INTEGRATION_UI.html",
+                "sha256": "53a67032164f2d48ecd6dc6fe0101faa9adbad6f557bca9e9e8f64619c3982af"
+              },
+              {
+                "module": "6e2b9475f6eba9c89418802b2adc2233867d4666-KT134_EMBEDDED_DASHBOARD.html",
+                "sha256": "9103ef3e13d828fca55f29c8c4d19ae7431b47282c2c3d8422c984caeabfa328"
+              },
+              {
+                "module": "8388b03bef223bce91845adfdbcfdba16b8b3b0d-KT134_CINEMATIC_DASHBOARD_PREVIEW.html",
+                "sha256": "c64bf2ef6e78bad8903295146bdf47c2b70ac9cd4a6d6aab91337af22558be38"
+              },
+              {
+                "module": "a9add6473d4f5c0fa45f98f64aabdcbcdbd6cce9-KT134_CINEMATIC_PORTAL_PREVIEW.html",
+                "sha256": "d61d726c680d1a6958c2f70ac715e7cc65c240d83fc90045eea19739d5098ad4"
+              },
+              {
+                "module": "c14fce24a4ce33217ef03dd547e52f00daf3db98-KT134_CINEMATIC_AUTOMATIC_PREVIEW.html",
+                "sha256": "c14fce24a4ce33217ef03dd547e52f00daf3db98bddbf1dd2a4c3aec1f8dfcdd"
+              },
+              {
+                "module": "df364b7453dcc9e8a5df4664c7c8651515d5ec1e-KT134_TEST_PROEKT_OTGOVOR_VAZRAZHENIE.docx",
+                "sha256": "9313a3441560472938e98137464b4dd83ec5087d837da421a3d3d70f3fb2e8a9"
+              },
+              {
+                "module": "kt134-kt125-bridge-staging-worker.js",
+                "sha256": "a92b07abbde43abb7f12fa9783a004459e56d2d152b5bdea9caff661097f63ea"
+              }
+            ],
+            "deployment": "f565f161-2163-42a0-a867-a2537559275d",
+            "originalHash": "a07ac8147d577f41d3f65bd284a24ea940199dfef75a70307fe8e25b6d53df6e",
+            "settingsHash": "2fea9a821843c86c08ae2b0d2971ac8485a572415fb0b0a6166ffa478404f841"
+          }
+          END_FILE
+          cat > "$RUNNER_TEMP/receive-hot.mjs" <<'END_FILE'
+          // The transport decoder is the established receive.mjs prefix, inserted by build-hot.py.
+          import {createPrivateKey,createPublicKey,diffieHellman,hkdfSync,createDecipheriv,createHash} from 'node:crypto';
+          import {readFileSync,unlinkSync,writeFileSync,mkdirSync} from 'node:fs';
+          import {gunzipSync} from 'node:zlib';
+          import assert from 'node:assert/strict';
+          try {
+            const {GITHUB_RUN_ID:run,GITHUB_SHA:commit,GITHUB_REPOSITORY:repo,RUNNER_TEMP:t}=process.env;
+          const aad=Buffer.from('kt134/'+commit+'/'+run);
+          const secret=createPrivateKey({key:readFileSync(t+'/transfer.pk8'),format:'der',type:'pkcs8'});
+          unlinkSync(t+'/transfer.pk8');
+          const base='https://api.github.com/repos/'+repo+'/git/';
+          async function api(path,wait=false){
+           const r=await fetch(base+path,{headers:{Authorization:'Bearer '+process.env.GH_TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+           if(wait&&r.status===404){await r.body?.cancel();return null}
+           assert.ok(r.ok);
+           return r.json();
+          }
+          let ref;
+          const until=Date.now()+600000;
+          do{
+           ref=await api('ref/heads/kt134-339c0bd9-sealed-'+run,true);
+           if(!ref)await new Promise(r=>setTimeout(r,7000));
+          }while(!ref&&Date.now()<until);
+          const link=await api('commits/'+ref.object.sha);
+          assert.equal(link.parents.length,0);
+          const tree=await api('trees/'+link.tree.sha);
+          assert.ok(!tree.truncated&&tree.tree.length);
+          const chunks=[];
+          for(const e of tree.tree){
+           assert.equal(e.type,'blob');assert.equal(e.path,String(chunks.length).padStart(4,'0')+'.bin');
+           const data=await api('blobs/'+e.sha);
+           const bytes=Buffer.from(data.content,'base64');
+           assert.equal(createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),e.sha);
+           chunks.push(bytes);
+          }
+          const box=Buffer.concat(chunks);
+          const peer=createPublicKey({key:box.subarray(0,44),format:'der',type:'spki'});
+          const session=diffieHellman({publicKey:peer,privateKey:secret});
+          const key=hkdfSync('sha256',session,Buffer.alloc(32),aad,32);
+          const decipher=createDecipheriv('aes-256-gcm',key,box.subarray(44,56));
+          decipher.setAAD(aad);decipher.setAuthTag(box.subarray(-16));
+          const data=Buffer.concat([decipher.update(box.subarray(56,-16)),decipher.final()]);
+          const received=JSON.parse(gunzipSync(data));
+
+            const ctl=JSON.parse(readFileSync(t+'/control.json'));
+            assert.equal(ctl.role,'portal');
+            assert.deepEqual(Object.keys(received.bytes),[ctl.role]);
+            const raw=Buffer.from(received.commit,'base64');
+            assert.equal(createHash('sha1').update('commit '+raw.length+'\0').update(raw).digest('hex'),ctl.candidate);
+            const bytes=Buffer.from(received.bytes[ctl.role],'base64');
+            assert.equal(createHash('sha256').update(bytes).digest('hex'),ctl.target.sha256);
+            const dest=t+'/kt134-packages';
+            mkdirSync(dest,{mode:0o700});
+            writeFileSync(dest+'/'+ctl.role+'.json',bytes,{mode:0o600,flag:'wx'});
+            console.log('::notice title=KT134 Portal verified::'+JSON.stringify({candidate:ctl.candidate,sha256:ctl.target.sha256}));
+          } catch {
+            console.log('::notice title=KT134 Transport stop::{"phase":"authenticated delivery"}');
+            process.exitCode=1;
+          }
+          END_FILE
+          node "$RUNNER_TEMP/receive-hot.mjs" 2>/dev/null
+      - name: Verify the active worker and upload one isolated version without traffic
+        shell: bash
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cat > "$RUNNER_TEMP/stage-hot.mjs" <<'END_FILE'
+          // No traffic control API. The only possible write is one new Worker version.
+          import {createHash} from 'node:crypto';
+          import {readFileSync} from 'node:fs';
+          import {isDeepStrictEqual as same} from 'node:util';
+          const base='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/';
+          const role='portal',worker='tpu-plovdiv-kt134-test',live='8803634b-8826-4fa4-a59a-d6c56366e6ff',original='21be144a-fb1e-4a21-b309-dd573d700508';
+          const nModules=8,nBindings=8;
+          const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+          const env=process.env;
+          const digest=value=>createHash('sha256').update(value).digest('hex');
+          const check=test=>{if(!test)throw Error('verification');};
+          const notice=(name,value)=>console.log('::notice title=KT134 '+name+'::'+JSON.stringify(value));
+          const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
+          const rows=items=>[...items].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
+          function hash(data){
+           const x={...data};
+           for(const k of ['modules','bindings'])if(Array.isArray(x[k]))x[k]=rows(x[k]);
+           return digest(JSON.stringify(canonical(x)));
+          }
+          function modules(v){
+           check(v.modules.length===nModules&&new Set(v.modules.map(m=>m.name)).size===nModules);
+           return rows(v.modules).map(m=>({module:m.name,sha256:digest(Buffer.from(m.content_base64,'base64'))}));
+          }
+          function runtime(v){
+           return [v.main_module,v.compatibility_date,v.compatibility_flags||[],v.limits,v.usage_model];
+          }
+          function checkBindings(v,old){
+           check(v.bindings.length===nBindings&&new Set(v.bindings.map(b=>b.name)).size===nBindings&&same(rows(v.bindings),rows(old.bindings)));
+          }
+          let phase='identity',uploadAttempted=false,status=0,codes=[],version;
+          function fail(){notice('Portal stop',{phase,uploadAttempted,version,status,codes});process.exitCode=1;}
+          async function request(path,body){
+           const hasBody=body!==undefined;
+           if(hasBody){
+            check(path==='workers/'+worker+'/versions'&&!uploadAttempted);
+            uploadAttempted=true;
+           }
+           status=0;codes=[];
+           const res=await fetch(base+path,{
+            method:hasBody?'POST':'GET', redirect:'error', signal:AbortSignal.timeout(90000),
+            headers:{Authorization:'Bearer '+env.CF_TOKEN,...(hasBody?{'Content-Type':'application/json'}:{})},
+            body:hasBody?body:undefined
+           });
+           status=res.status;
+           const payload=await res.json();
+           if(!res.ok||payload.success!==true){
+            codes=Array.isArray(payload.errors)?payload.errors.map(e=>Number(e.code)).filter(Number.isSafeInteger):[];
+            throw Error('provider');
+           }
+           return payload.result;
+          }
+          async function load(id){
+           check(UUID.test(id));
+           const v=await request('workers/'+worker+'/versions/'+id+'?include=modules');
+           check(v.id===id);
+           return v;
+          }
+          async function current(ctl){
+           const result=await request('scripts/'+worker+'/deployments');
+           const d=result.deployments[0];
+           check(d.id===ctl.deployment&&d.versions.length===1&&d.versions[0].version_id===live&&d.versions[0].percentage===100);
+          }
+          async function settings(ctl,old){
+           const s=await request('scripts/'+worker+'/settings');
+           check(hash(s)===ctl.settingsHash);
+           checkBindings(s,old);
+          }
+          try {
+           check(env.GITHUB_ACTIONS==='true'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&
+            env.GITHUB_REPOSITORY==='emilgergov/TPU-Plovdiv-WOW-2.0'&&env.GITHUB_SHA===env.GITHUB_WORKFLOW_SHA&&
+            env.GITHUB_ACTOR==='emilgergov'&&env.CF_TOKEN&&env.RUNNER_TEMP);
+           const ctl=JSON.parse(readFileSync(env.RUNNER_TEMP+'/control.json'));
+           check(/^[0-9a-f]{40}$/.test(ctl.candidate)&&ctl.target.worker===worker&&ctl.target.baseVersion===live);
+           check(ctl.role===role&&env.GITHUB_REF==='refs/heads/'+ctl.ref);
+           const raw=readFileSync(env.RUNNER_TEMP+'/kt134-packages/'+role+'.json');
+           check(digest(raw)===ctl.target.sha256);
+           const pkg=JSON.parse(raw);
+           check(same(modules(pkg),ctl.target.modules));
+           phase='active allocation';
+           await current(ctl);
+           phase='baseline';
+           const origin=await load(original);
+           check(hash(origin)===ctl.originalHash);
+           phase='active modules';
+           const active=await load(live);
+           check(same(modules(active),ctl.previousModules)&&same(runtime(active),runtime(origin)));
+           const preserved=items=>rows(items.filter(m=>m.name!==active.main_module)).map(m=>[m.name,m.content_type,digest(Buffer.from(m.content_base64,'base64'))]);
+           check(same(preserved(pkg.modules),preserved(active.modules)));
+           check(pkg.modules.some(m=>m.name===active.main_module)&&!same(ctl.target.modules,ctl.previousModules));
+           phase='active bindings';
+           checkBindings(active,origin);
+           await settings(ctl,active);
+           phase='new runtime';
+           check(same(runtime(pkg),runtime(active))&&pkg.compatibility_flags.includes('nodejs_compat'));
+           check(same(rows(pkg.bindings),rows(active.bindings).map(({name})=>({name,type:'inherit',version_id:live}))));
+           check(Object.keys(pkg).every(k=>['main_module','modules','bindings','compatibility_date','compatibility_flags','usage_model','limits'].includes(k)));
+           phase='active deployment guard';
+           await current(ctl);
+           phase='upload';
+           const uploaded=await request('workers/'+worker+'/versions',raw);
+           check(UUID.test(uploaded.id)&&![live,original].includes(uploaded.id));
+           version=uploaded.id;
+           notice('Portal received',{candidate:ctl.candidate,version});
+           phase='read back staged modules';
+           const staged=await load(version);
+           check(same(modules(staged),ctl.target.modules)&&same(runtime(staged),runtime(active)));
+           phase='staged bindings';
+           checkBindings(staged,active);
+           phase='settings after upload';
+           await settings(ctl,active);
+           phase='confirm no traffic';
+           await current(ctl);
+           notice('Portal staged',{candidate:ctl.candidate,worker,baseVersion:live,version,deployment:ctl.deployment,
+            sha256:ctl.target.sha256,modules:staged.modules.length,inherited:staged.bindings.length,traffic:0,live:100});
+          } catch {
+           fail();
+          }
+          END_FILE
+          node "$RUNNER_TEMP/stage-hot.mjs" 2>/dev/null
