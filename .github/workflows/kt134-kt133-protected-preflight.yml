@@ -1,0 +1,923 @@
+name: KT134 controlled activation and recovery
+'on':
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Explicit action for the reviewed KT134 release
+        required: true
+        type: choice
+        options:
+          - restore
+          - activate
+          - restoreBeforeWrites
+      expected_sha:
+        description: Reviewed operations commit (full SHA)
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency: wow-public-worker-rollout
+jobs:
+  inspect:
+    if: >-
+      github.repository == 'emilgergov/TPU-Plovdiv-WOW-2.0' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/kt134-339c0bd9-live01' &&
+      github.actor == github.repository_owner && github.run_attempt == '1' &&
+      github.sha == inputs.expected_sha &&
+      github.workflow_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Prepare reviewed release controls and require exact job identity
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$EXPECTED_SHA" == "$GITHUB_SHA" && "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" && "$GITHUB_ACTOR" == "$GITHUB_REPOSITORY_OWNER" ]]
+          mkdir -p "$RUNNER_TEMP/src/kt134-auto" "$RUNNER_TEMP/src/checkpoints/kt134-2026-12-07"
+          cat > "$RUNNER_TEMP/control.json" <<'END_FILE'
+          {
+            "candidate": "339c0bd90678d575fdffb743585221951423d559",
+            "planModule": "c6124d44a0a2793fcae90b383a79b2adbf5df42bfd411793c377e1a3b05d9e5b",
+            "manifest": "2476bd5a798df5466a2aa3734a4db2b10a1d59b12412a4fd18f443f44c892cea",
+            "packages": {
+              "recoveryNative": "b2f4601def3590248065c9a4add8c587fc0af183fee77251ff2a4f21bbd1ff30",
+              "recoverySignedNative": "ac6c679d6597545914be2da9613127bc19ca58240af5eb3143cf8d6d22e48734",
+              "recoveryFacade": "56e5a0ed3b9aefa90381f006fa77579f4a6ccd230881aea043d380f2f56c0c9a",
+              "signedAuthor": "eeed3a828b9b37c65248f54894ccb31aa453952054fe2da858771515046f9e4a",
+              "automatic": "ad1ada8b5919f5ee86bf8c12f68e69e015d4be795f17e1122c88bf405a8de333",
+              "native": "90397b0379e84cfd58498ffe6d9d293844cffb3a804ce6e21b9cc2e37f2d84cc",
+              "signedNative": "6aaa9302a680b869148ff4b256bbfba78831fb72889b25381509492f0d21d236",
+              "facade": "7be292b2d182494c9c19756b16c3a0e46e37aa540e512abb96c25a19fe5075f2",
+              "portal": "0663d8f011325b4d1357c8d26e78673693b29af8c46a30b4954752f510740b93"
+            },
+            "settings": {
+              "tpu-plovdiv-ai-author-v27": "babe283beaec0fee51d44e370fa9f8f3d4ef02f835399169b5fcb395acc5e3ca",
+              "tpu-plovdiv-kt134-eg-test": "a065b16b8c9c048abc3fb5b2426cc86543b9d38ff081f0b63cc68a4b417a89d7",
+              "tpu-plovdiv-kt125-local-auth": "7db88296660c48cc0e27dec49a06282d05e7d74c58f7899c051bce89434f3363",
+              "kt133-tpu-plovdiv-kt125-local-auth": "8651d717b26707c881b612ccb32a0509c45f073bdae495e3c2d6d90be39cae51",
+              "tpu-plovdiv-kt134-test": "2fea9a821843c86c08ae2b0d2971ac8485a572415fb0b0a6166ffa478404f841"
+            },
+            "versions": {
+              "31de45cc-4b8a-4505-9716-87bb7fa621f2": "87c7c2c6562e822c2f200c3079c694d676bd2f01cfe96dbe16d27066b2cfc614",
+              "60dd05e2-efb9-445d-a744-cff04de75bb2": "4a347ac8dd00d5eabe4f0b65192b5723555dd436317d6ce4e170893187a31e51",
+              "ecac8b41-8357-47e4-be0b-819a1bda87c3": "930da1573283c47bf78bf7ea3440ff3ada111b2143b8aaad76618e5fa0ac06ff",
+              "53a91c7a-d3ef-4c74-bdb2-151913b363ab": "3361c8ce760ba617b8699662bbbc3201c8c49444f5e51d96afa41d1d020e34e9",
+              "907ba06d-3569-4373-b618-fa978b32362f": "e77cff7c13252101a1fb670100219c3bbe1d81924de61755e792533c7f794556",
+              "90ec77a9-f584-4b7f-9037-6cb3065a06fa": "98499434fff3dde86eb52f2e61b9a2d1331e3cb28d659d927429ba1e8bcf945c",
+              "21be144a-fb1e-4a21-b309-dd573d700508": "a07ac8147d577f41d3f65bd284a24ea940199dfef75a70307fe8e25b6d53df6e"
+            },
+            "before": {
+              "author": {
+                "deployment": "58ab2fd2-a3d9-43cf-81eb-4a4f15ea07bf",
+                "versions": [
+                  {
+                    "version_id": "31de45cc-4b8a-4505-9716-87bb7fa621f2",
+                    "percentage": 100
+                  },
+                  {
+                    "version_id": "60dd05e2-efb9-445d-a744-cff04de75bb2",
+                    "percentage": 0
+                  }
+                ]
+              },
+              "automatic": {
+                "deployment": "48be0d01-4fdf-40c9-b8e5-44723d9dd4dd",
+                "versions": [
+                  {
+                    "version_id": "ecac8b41-8357-47e4-be0b-819a1bda87c3",
+                    "percentage": 100
+                  }
+                ]
+              },
+              "native": {
+                "deployment": "84cbba9d-cf67-476b-ac84-89c3053fa087",
+                "versions": [
+                  {
+                    "version_id": "53a91c7a-d3ef-4c74-bdb2-151913b363ab",
+                    "percentage": 100
+                  },
+                  {
+                    "version_id": "907ba06d-3569-4373-b618-fa978b32362f",
+                    "percentage": 0
+                  }
+                ]
+              },
+              "facade": {
+                "deployment": "27db9484-855a-41fe-9af5-a286ee1a6f81",
+                "versions": [
+                  {
+                    "version_id": "90ec77a9-f584-4b7f-9037-6cb3065a06fa",
+                    "percentage": 100
+                  }
+                ]
+              },
+              "portal": {
+                "deployment": "bab6fee5-17fb-4af3-9f0a-4aa0cb7b414c",
+                "versions": [
+                  {
+                    "version_id": "21be144a-fb1e-4a21-b309-dd573d700508",
+                    "percentage": 100
+                  }
+                ]
+              }
+            },
+            "direct": [
+              {
+                "worker": "kt131-tpu-plovdiv-kt125-local-auth",
+                "version_id": "8b165a19-47a9-4c3b-8c51-dcc01c1862b7",
+                "percentage": 100,
+                "service": "tpu-plovdiv-kt125-local-auth",
+                "KT131_NATIVE_VERSION": "df8d26a1-b71c-4e07-809e-67c07d912e33"
+              },
+              {
+                "worker": "kt132-tpu-plovdiv-kt125-local-auth",
+                "version_id": "eb493fb0-76e3-4050-85cc-016e88fe327d",
+                "percentage": 100,
+                "service": "tpu-plovdiv-kt125-local-auth",
+                "KT131_NATIVE_VERSION": "1e6cbc3a-8b96-469c-b587-7f1b4b9f331f"
+              },
+              {
+                "worker": "kt133-tpu-plovdiv-kt125-local-auth",
+                "version_id": "90ec77a9-f584-4b7f-9037-6cb3065a06fa",
+                "percentage": 100,
+                "service": "tpu-plovdiv-kt125-local-auth",
+                "KT131_NATIVE_VERSION": "907ba06d-3569-4373-b618-fa978b32362f"
+              }
+            ],
+            "archive": "d499d77f98035ef5e45427aa3aafd32ee0041efc09ad5106654012a1fc5d893e"
+          }
+          END_FILE
+          cat > "$RUNNER_TEMP/src/kt134-auto/kt134-release-plan.mjs" <<'END_FILE'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {readFile} from 'node:fs/promises';
+          import {join} from 'node:path';
+
+          // Offline only. In particular, never infer a signed service route from the
+          // default deployment of its Worker. Both zero-percent versions are in use.
+          export const workers={
+           author:'tpu-plovdiv-ai-author-v27',automatic:'tpu-plovdiv-kt134-eg-test',
+           native:'tpu-plovdiv-kt125-local-auth',facade:'kt133-tpu-plovdiv-kt125-local-auth',
+           portal:'tpu-plovdiv-kt134-test'
+          };
+          export const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+          export const read=async file=>JSON.parse(await readFile(file,'utf8'));
+          export const moduleHashes=modules=>modules.map(m=>({
+           module:m.name,sha256:digest(Buffer.from(m.content_base64,'base64'))
+          })).sort((a,b)=>a.module.localeCompare(b.module));
+          const allocation=versions=>versions.map(({version_id,percentage})=>({version_id,percentage}))
+           .sort((a,b)=>b.percentage-a.percentage);
+          const names=Object.values(workers);
+          export const pins={
+           signedNative:{KT131_AUTHOR_VERSION:'signedAuthor'},
+           facade:{KT131_NATIVE_VERSION:'signedNative'},
+           recoveryFacade:{KT131_NATIVE_VERSION:'recoverySignedNative'}
+          };
+          const route={
+           author:['author'],automatic:['automatic'],native:['native'],
+           signedAuthor:['author',0],signedNative:['native',0],facade:['facade'],portal:['portal']
+          };
+          export const recoverySources={recoveryNative:'native',recoverySignedNative:'signedNative',recoveryFacade:'facade'};
+          const staged=[...Object.keys(recoverySources),'signedAuthor','automatic','native','signedNative','facade','portal'];
+          // The client must not start framing data until the receiving handlers,
+          // relay and asset facade understand it. Keep the public entry last.
+          const activation=['automatic','author','native','facade','portal'];
+          const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+          const checkBinding=(src,name,type,service,entrypoint)=>{
+           const found=src.bindings.filter(b=>b.name===name);
+           assert.equal(found.length,1,'Missing or ambiguous binding '+name);
+           const [b]=found;
+           assert.equal(b.type,type,'Binding kind changed for '+name);
+           if(service)assert.ok(b.service===workers[service]&&(b.entrypoint??undefined)===entrypoint,'Unexpected route for '+name);
+           return b;
+          };
+
+          const peers=['kt131-'+workers.native,'kt132-'+workers.native];
+          const destinations={KT131_NATIVE_VERSION:workers.native,KT131_AUTHOR_VERSION:workers.author};
+
+          // Accept both the historical five-Worker checkpoint and the encrypted
+          // protected diagnostic. Only the latter contains evidence for KT131/132.
+          export async function inspectDependencies(directory,capture){
+           const namesSeen=capture.workers.map(w=>w.name).sort();
+           if(capture.diagnosticSha===undefined){
+            assert.deepEqual(namesSeen,[...names].sort());
+            assert.equal(capture.url,'https://tpu-plovdiv-kt134-test.emilgergov.workers.dev/kt134/dashboard?preview=cinematic');
+            return {checked:false,missing:peers};
+           }
+           assert.deepEqual(namesSeen,[...names,...peers].sort());
+           assert.match(capture.diagnosticSha,/^[0-9a-f]{40}$/);
+           for(const id of [capture.run,capture.attempt])assert.match(id,/^[1-9]\d*$/);
+           assert.ok(capture.complete===true&&capture.unchanged===true&&capture.errors.every(e=>e.required===false),
+            'An incomplete or changing deployment must not be used for preparation');
+           assert.ok(Date.parse(capture.started)<=Date.parse(capture.captured));
+           const files=new Set(),versions=new Map(),observedPins=[];
+           async function verified(file){
+            assert.match(file,/^[a-zA-Z0-9_-]+\.json$/);
+            assert.ok(Object.hasOwn(capture.files,file),'Missing diagnostic file');
+            const bytes=await readFile(join(directory,file));
+            assert.equal(digest(bytes),capture.files[file],'Diagnostic file checksum mismatch');
+            files.add(file);
+            return JSON.parse(bytes);
+           }
+           const bindings=(from,version_id,list)=>{
+            const found=[];
+            for(const b of list??[]){
+             if(!Object.hasOwn(destinations,b.name))continue;
+             assert.match(b.text,uuid);
+             found.push({from,version_id,binding:b.name,to:destinations[b.name],version:b.text});
+            }
+            return found;
+           };
+           async function version(name,id){
+            assert.ok(namesSeen.includes(name));
+            assert.match(id,uuid);
+            const key=name+'-'+id;
+            if(!versions.has(key)){
+             const meta=await verified(key+'-metadata.json'),source=await verified(key+'.json');
+             assert.ok(meta.id===id&&source.id===id&&source.modules?.length>0);
+             const pins=bindings(name,id,meta.resources?.bindings);
+             assert.deepEqual(pins,bindings(name,id,source.bindings),'Version metadata pin mismatch');
+             observedPins.push(...pins);
+             versions.set(key,{hashes:moduleHashes(source.modules),pins});
+            }
+            return versions.get(key);
+           }
+           for(const worker of capture.workers){
+            const deployment=await verified(worker.name+'-deployment.json');
+            assert.equal(deployment.id,worker.deployment);
+            assert.deepEqual(allocation(deployment.versions),allocation(worker.versions));
+            observedPins.push(...bindings(worker.name,null,(await verified(worker.name+'-settings.json')).bindings));
+            for(const v of worker.versions){
+             const record=await version(worker.name,v.version_id);
+             assert.deepEqual(record.hashes,[...v.hashes].sort((a,b)=>a.module.localeCompare(b.module)));
+             if(peers.includes(worker.name)&&v.percentage>0)
+              assert.ok(record.pins.some(p=>p.binding==='KT131_NATIVE_VERSION'),'Unverified routing for '+worker.name);
+            }
+           }
+           // Include transitive service pins, even when not in the default deployment.
+           for(const pin of observedPins)await version(pin.to,pin.version);
+           const sortByPin=(a,b)=>[a.from,a.version_id,a.binding].join('/').localeCompare([b.from,b.version_id,b.binding].join('/'));
+           assert.deepEqual([...observedPins].sort(sortByPin),[...capture.pins].sort(sortByPin),'Diagnostic pin inventory mismatch');
+           assert.equal(files.size,Object.keys(capture.files).length,'Unverified diagnostic files');
+           const replaced=new Set(capture.workers.flatMap(w=>w.versions.filter(v=>
+            w.name===workers.native||(w.name===workers.author&&v.percentage===0)).map(v=>v.version_id)));
+           for(const dependency of peers){
+            const queue=observedPins.filter(p=>p.from===dependency);
+            const traversed=new Set();
+            for(const pin of queue){
+             assert.ok(!replaced.has(pin.version),'Another active route depends on a version being replaced: '+dependency);
+             if(traversed.has(pin.version))continue;
+             traversed.add(pin.version);
+             queue.push(...versions.get(pin.to+'-'+pin.version).pins);
+            }
+           }
+           return {checked:true,peers,diagnosticSha:capture.diagnosticSha,run:capture.run,attempt:capture.attempt,
+            files:files.size,manifestSha256:digest(await readFile(join(directory,'manifest.json'))),
+            optionalChecksFailed:capture.errors.length};
+          }
+
+          export async function inspectSnapshot(directory){
+           const baseline=await read(new URL('../checkpoints/kt134-2026-12-07/live.json',import.meta.url));
+           const capture=await read(join(directory,'manifest.json'));
+           assert.ok(Number.isFinite(Date.parse(capture.captured)));
+           const dependencies=await inspectDependencies(directory,capture);
+           const primary={},sources={},before={};
+           for(const [role,[key,percent=100]] of Object.entries(route)){
+            const name=workers[key],worker=capture.workers.find(w=>w.name===name);
+            const known=baseline.workers.find(w=>w.name===name);
+            assert.match(worker.deployment,uuid);
+            assert.deepEqual(allocation(worker.versions),allocation(known.versions),'Reconcile changed versions first: '+name);
+            const v=worker.versions.find(v=>v.percentage===percent);
+            assert.equal(v.method,'version','Versioned modules required for recovery');
+            const src=await read(join(directory,name+'-'+v.version_id+'.json'));
+            assert.equal(src.id,v.version_id,'Snapshot version does not match allocation');
+            assert.equal(src.modules.filter(m=>m.name===src.main_module).length,1);
+            assert.equal(new Set(src.bindings.map(b=>b.name)).size,src.bindings.length);
+            assert.ok(src.compatibility_date);
+            const hashes=moduleHashes(src.modules);
+            for(const item of [v,known.versions.find(item=>item.version_id===v.version_id)])
+             assert.deepEqual(hashes,[...item.hashes].sort((a,b)=>a.module.localeCompare(b.module)),role+' module drift');
+            sources[role]=src;
+            primary[role]=Buffer.from(src.modules.find(m=>m.name===src.main_module).content_base64,'base64').toString('utf8');
+            before[key]={deployment:worker.deployment,versions:allocation(worker.versions)};
+           }
+           for(const [role,links] of Object.entries(pins).filter(([role])=>role in sources))for(const [name,target] of Object.entries(links))
+            assert.ok(checkBinding(sources[role],name,'plain_text').text===sources[target].id,'Wrong version override: '+name);
+           const {portal,facade,native,signedNative,signedAuthor}=sources;
+           checkBinding(facade,'KT131_NATIVE','service','native');
+           checkBinding(signedNative,'KT128_AUTHOR','service','author');
+           checkBinding(signedAuthor,'KT126_REGISTRY','service','native','LocalAuthService');
+           checkBinding(signedNative,'KT125_LOCAL_AUTH','service','native','LocalAuthService');
+           checkBinding(signedAuthor,'KT133_CASE_ROUTER','service','facade');
+           checkBinding(signedAuthor,'KT133_CASE_REGISTRY','service','native');
+           checkBinding(signedAuthor,'KT133_EVIDENCE_KEY','secret_text');
+           checkBinding(signedNative,'KT133_EVIDENCE_KEY','secret_text');
+           checkBinding(portal,'KT125_NATIVE','service','native');
+           checkBinding(portal,'KT125_IDENTITY_RPC','service','native','LocalAuthService');
+           checkBinding(portal,'KT133_CLASSIC','service','facade');
+           checkBinding(portal,'KT134_EG_NATIVE','service','automatic');
+           checkBinding(portal,'KT134_EG_ACCESS_TOKEN','secret_text');
+           const storage=name=>baseline.workers.find(w=>w.name===name).bindings;
+           for(const worker of [native,signedNative])
+            assert.equal(checkBinding(worker,'KT125_DB','d1').id,storage(workers.native).find(b=>b.name==='KT125_DB').id);
+           assert.equal(checkBinding(portal,'BUCKET','r2_bucket').bucket_name,storage(workers.portal).find(b=>b.name==='BUCKET').bucket_name);
+           return {capture,primary,sources,before,dependencies};
+          }
+
+          // Bind identifiers only when a separate, approved upload supplies real IDs.
+          // Plans generated now are symbolic, explicitly ineligible for execution.
+          export function planRelease(before,ids=Object.fromEntries(staged.map(k=>[k,'@'+k]))){
+           assert.deepEqual(Object.keys(ids).sort(),[...staged].sort());
+           assert.equal(new Set(Object.values(ids)).size,staged.length);
+           const oldIds=new Set(Object.values(before).flatMap(w=>w.versions.map(v=>v.version_id)));
+           const symbolic=staged.every(k=>ids[k]==='@'+k);
+           if(!symbolic)for(const id of Object.values(ids)){
+            assert.match(id,uuid);assert.ok(!oldIds.has(id),'A new version must not alias an old one');
+           }
+           const targets={};
+           for(const [role,[key,percentage=100]] of Object.entries(route)){
+            (targets[key]??=[]).push({version_id:role==='author'?before.author.versions.find(v=>v.percentage===100).version_id:ids[role],percentage});
+           }
+           const activate=activation.map(key=>({
+            worker:workers[key],expectedDeployment:before[key].deployment,from:before[key].versions,to:allocation(targets[key])
+           }));
+           const restore=[...activate].reverse().map(({worker,from,to})=>({worker,from:to,to:from}));
+           // The historical native readers cannot decode all multipart records. Once
+           // writes are possible, revert the logic but keep compatible readers and the
+           // original signed expert. Never restore D1/R2 from the historical archive.
+           const compatible=structuredClone(restore);
+           const compatibleTargets={
+            [workers.native]:[{version_id:ids.recoveryNative,percentage:100},{version_id:ids.recoverySignedNative,percentage:0}],
+            [workers.facade]:[{version_id:ids.recoveryFacade,percentage:100}]
+           };
+           for(const step of compatible)if(compatibleTargets[step.worker])step.to=compatibleTargets[step.worker];
+           const state=structuredClone(before);
+           for(const step of [...activate,...restore]){
+            const key=Object.keys(workers).find(k=>workers[k]===step.worker);
+            assert.deepEqual(state[key].versions,step.from);
+            assert.equal(step.to.reduce((n,v)=>n+v.percentage,0),100);
+            state[key].versions=step.to;
+           }
+           assert.deepEqual(state,before);
+           for(const step of [...activate,...compatible]){
+            const key=Object.keys(workers).find(k=>workers[k]===step.worker);
+            assert.deepEqual(state[key].versions,step.from);
+            state[key].versions=step.to;
+           }
+           assert.deepEqual(state.author,before.author);
+           assert.deepEqual(state.native.versions,compatibleTargets[workers.native]);
+           assert.deepEqual(state.facade.versions,compatibleTargets[workers.facade]);
+           return {symbolic,executable:false,stage:staged,activate,restoreBeforeWrites:restore,restoreWithCompatibleReaders:compatible,
+            checks:['reconfirm deployments, version IDs, modules, bindings and routes immediately before any change',
+             'confirm old and new override targets and all dependent services including KT131 and KT132',
+             'coordinate a quiet window for the signed route until both version overrides converge',
+             'on failure reverse only completed changes after verifying current allocations, stop on concurrent changes',
+             'retain all D1 and R2 data, then verify registry and protected reads']};
+          }
+
+          // Read-only reconciliation after an interrupted rollout. An unknown
+          // allocation is never overwritten. The caller must take a fresh snapshot.
+          export function recoverySteps(plan,current,{writesPossible=true}={}){
+           const changes=writesPossible?plan.restoreWithCompatibleReaders:plan.restoreBeforeWrites;
+           const same=(a,b)=>JSON.stringify(allocation(a))===JSON.stringify(allocation(b));
+           const result=[];
+           for(const step of changes){
+            const next=plan.activate.find(item=>item.worker===step.worker);
+            const versions=current[step.worker];
+            assert.ok(Array.isArray(versions),'Missing current allocation '+step.worker);
+            if(same(versions,step.to))continue;
+            assert.ok(same(versions,next.from)||same(versions,next.to),'Concurrent deployment detected for '+step.worker);
+            result.push({...step,from:allocation(versions)});
+           }
+           return result;
+          }
+          END_FILE
+          cat > "$RUNNER_TEMP/src/checkpoints/kt134-2026-12-07/live.json" <<'END_FILE'
+          {
+            "captured": "2026-12-07T15:20:31.689Z",
+            "url": "https://tpu-plovdiv-kt134-test.emilgergov.workers.dev/kt134/dashboard?preview=cinematic",
+            "status": 200,
+            "workers": [
+              {
+                "name": "tpu-plovdiv-ai-author-v27",
+                "deployment": "58ab2fd2-a3d9-43cf-81eb-4a4f15ea07bf",
+                "versions": [
+                  {
+                    "version_id": "31de45cc-4b8a-4505-9716-87bb7fa621f2",
+                    "percentage": 100,
+                    "method": "version",
+                    "hashes": [
+                      {
+                        "module": "worker.js",
+                        "sha256": "9f06971181396b5b300fadd4b0f829d60cfcffb56b72c8579fb440148af05572"
+                      }
+                    ]
+                  },
+                  {
+                    "version_id": "60dd05e2-efb9-445d-a744-cff04de75bb2",
+                    "percentage": 0,
+                    "method": "version",
+                    "hashes": [
+                      {
+                        "module": "worker.mjs",
+                        "sha256": "1a03efd78d1eaba7fddb32ad11b23b1312c6a9425486354711496b997eb96ecc"
+                      }
+                    ]
+                  }
+                ],
+                "bindings": []
+              },
+              {
+                "name": "tpu-plovdiv-kt134-eg-test",
+                "deployment": "48be0d01-4fdf-40c9-b8e5-44723d9dd4dd",
+                "versions": [
+                  {
+                    "version_id": "ecac8b41-8357-47e4-be0b-819a1bda87c3",
+                    "percentage": 100,
+                    "method": "version",
+                    "hashes": [
+                      {
+                        "module": "worker.js",
+                        "sha256": "7c6caaee314af6e175e4f6da57334a307804538fce13c287d28e14ad65cdb297"
+                      }
+                    ]
+                  }
+                ],
+                "bindings": []
+              },
+              {
+                "name": "tpu-plovdiv-kt125-local-auth",
+                "deployment": "84cbba9d-cf67-476b-ac84-89c3053fa087",
+                "versions": [
+                  {
+                    "version_id": "53a91c7a-d3ef-4c74-bdb2-151913b363ab",
+                    "percentage": 100,
+                    "method": "version",
+                    "hashes": [
+                      {
+                        "module": "worker.mjs",
+                        "sha256": "02ef4d3f4b60540c11c947df77da2072df31972a456d1acf1eec36aa68a6325f"
+                      }
+                    ]
+                  },
+                  {
+                    "version_id": "907ba06d-3569-4373-b618-fa978b32362f",
+                    "percentage": 0,
+                    "method": "version",
+                    "hashes": [
+                      {
+                        "module": "worker.mjs",
+                        "sha256": "64614b9b2a0c28d92369664ee6dc3e7a2d921f313228621d45f516e67e0694f4"
+                      }
+                    ]
+                  }
+                ],
+                "bindings": [
+                  {
+                    "name": "KT125_DB",
+                    "type": "d1",
+                    "id": "0576260a-401e-4953-ad65-a9abb9c76c9d"
+                  },
+                  {
+                    "name": "KT125_PASSWORDS",
+                    "type": "durable_object_namespace",
+                    "namespace_id": "6b7ebfd8a34c482babcf79e308bd9506"
+                  }
+                ]
+              },
+              {
+                "name": "kt133-tpu-plovdiv-kt125-local-auth",
+                "deployment": "27db9484-855a-41fe-9af5-a286ee1a6f81",
+                "versions": [
+                  {
+                    "version_id": "90ec77a9-f584-4b7f-9037-6cb3065a06fa",
+                    "percentage": 100,
+                    "method": "version",
+                    "hashes": [
+                      {
+                        "module": "gateway.mjs",
+                        "sha256": "8e5240f422cca88d405a0d9806e551a544b26f1d1bbf1a1d8c8bac9205ae6cc5"
+                      }
+                    ]
+                  }
+                ],
+                "bindings": []
+              },
+              {
+                "name": "tpu-plovdiv-kt134-test",
+                "deployment": "bab6fee5-17fb-4af3-9f0a-4aa0cb7b414c",
+                "versions": [
+                  {
+                    "version_id": "21be144a-fb1e-4a21-b309-dd573d700508",
+                    "percentage": 100,
+                    "method": "version",
+                    "hashes": [
+                      {
+                        "module": "28f511c4b8f19b22dd8175392a24ab21dbf2a9b7-KT134_AUTO_VISUAL_DEMO.html",
+                        "sha256": "f168d35a7e09be69a47adbc9e249c8613f4b9a10820f2ed7c12d2f2c75da8487"
+                      },
+                      {
+                        "module": "2ecc9daa61d35f6ee4e2c89f593cc6fdd2e4771f-KT134_CINEMATIC_AUTOMATIC_PREVIEW.html",
+                        "sha256": "21171bb054c0ffcfb4cf20254675d2cec5775fd2cc7c9d472a001acfbff7bffc"
+                      },
+                      {
+                        "module": "5a74df71b84d9dbbd56933f349a5ff8b9f433256-KT134_PROTECTED_INTEGRATION_UI.html",
+                        "sha256": "a07d435d2fd26e7817db52ad8996c01953b2a62be631bd3618af90ff28922f01"
+                      },
+                      {
+                        "module": "6e2b9475f6eba9c89418802b2adc2233867d4666-KT134_EMBEDDED_DASHBOARD.html",
+                        "sha256": "9103ef3e13d828fca55f29c8c4d19ae7431b47282c2c3d8422c984caeabfa328"
+                      },
+                      {
+                        "module": "8388b03bef223bce91845adfdbcfdba16b8b3b0d-KT134_CINEMATIC_DASHBOARD_PREVIEW.html",
+                        "sha256": "c64bf2ef6e78bad8903295146bdf47c2b70ac9cd4a6d6aab91337af22558be38"
+                      },
+                      {
+                        "module": "a9add6473d4f5c0fa45f98f64aabdcbcdbd6cce9-KT134_CINEMATIC_PORTAL_PREVIEW.html",
+                        "sha256": "d61d726c680d1a6958c2f70ac715e7cc65c240d83fc90045eea19739d5098ad4"
+                      },
+                      {
+                        "module": "df364b7453dcc9e8a5df4664c7c8651515d5ec1e-KT134_TEST_PROEKT_OTGOVOR_VAZRAZHENIE.docx",
+                        "sha256": "9313a3441560472938e98137464b4dd83ec5087d837da421a3d3d70f3fb2e8a9"
+                      },
+                      {
+                        "module": "kt134-kt125-bridge-staging-worker.js",
+                        "sha256": "8758f10477a50abf53d775b0b06c92a87d8932ee2efb5a50123ee55e1a80740c"
+                      }
+                    ]
+                  }
+                ],
+                "bindings": [
+                  {
+                    "name": "BUCKET",
+                    "type": "r2_bucket",
+                    "bucket_name": "kt134-isolated-r2-2026"
+                  },
+                  {
+                    "name": "DB",
+                    "type": "d1",
+                    "id": "9f977144-c6f1-4fbf-8262-5c48b818bfb1"
+                  }
+                ]
+              }
+            ]
+          }
+          END_FILE
+          cat > "$RUNNER_TEMP/approved.json" <<'END_FILE'
+          {"packages":{"recoveryNative":{"worker":"tpu-plovdiv-kt125-local-auth","baseVersion":"53a91c7a-d3ef-4c74-bdb2-151913b363ab","sha256":"b2f4601def3590248065c9a4add8c587fc0af183fee77251ff2a4f21bbd1ff30","modules":[{"module":"worker.mjs","sha256":"4ee5a89aa3983571e5fff336313bb1e42577f41cb4c899c3f30aa4118c0cccf1"}]},"recoverySignedNative":{"worker":"tpu-plovdiv-kt125-local-auth","baseVersion":"907ba06d-3569-4373-b618-fa978b32362f","sha256":"ac6c679d6597545914be2da9613127bc19ca58240af5eb3143cf8d6d22e48734","modules":[{"module":"worker.mjs","sha256":"d29241d974fbc26256b2151e8c933072949a908e28985cb67700fdd11a35e0e9"}]},"recoveryFacade":{"worker":"kt133-tpu-plovdiv-kt125-local-auth","baseVersion":"90ec77a9-f584-4b7f-9037-6cb3065a06fa","sha256":"56e5a0ed3b9aefa90381f006fa77579f4a6ccd230881aea043d380f2f56c0c9a","modules":[{"module":"gateway.mjs","sha256":"8e5240f422cca88d405a0d9806e551a544b26f1d1bbf1a1d8c8bac9205ae6cc5"}]},"signedAuthor":{"worker":"tpu-plovdiv-ai-author-v27","baseVersion":"60dd05e2-efb9-445d-a744-cff04de75bb2","sha256":"eeed3a828b9b37c65248f54894ccb31aa453952054fe2da858771515046f9e4a","modules":[{"module":"kt134-stage-core.mjs","sha256":"409e097a80b057ed1959a01bc778f4fa837133a666df9cbcb6f9a6a9f7494d32"},{"module":"worker.mjs","sha256":"066b354dc7e1083d614cbb7e01ea3cf12cc3ea1b15190a8954c0ac06fb338256"}]},"automatic":{"worker":"tpu-plovdiv-kt134-eg-test","baseVersion":"ecac8b41-8357-47e4-be0b-819a1bda87c3","sha256":"ad1ada8b5919f5ee86bf8c12f68e69e015d4be795f17e1122c88bf405a8de333","modules":[{"module":"worker.js","sha256":"409e097a80b057ed1959a01bc778f4fa837133a666df9cbcb6f9a6a9f7494d32"}]},"native":{"worker":"tpu-plovdiv-kt125-local-auth","baseVersion":"53a91c7a-d3ef-4c74-bdb2-151913b363ab","sha256":"90397b0379e84cfd58498ffe6d9d293844cffb3a804ce6e21b9cc2e37f2d84cc","modules":[{"module":"worker.mjs","sha256":"068f0b1068bd85d91a9e5d9f4c1b9c61746dc09f6e2f75fc64968151cc037ed1"}]},"signedNative":{"worker":"tpu-plovdiv-kt125-local-auth","baseVersion":"907ba06d-3569-4373-b618-fa978b32362f","sha256":"6aaa9302a680b869148ff4b256bbfba78831fb72889b25381509492f0d21d236","modules":[{"module":"worker.mjs","sha256":"41b50199b26d3ac451a9421a24a5d49d4defcd4e0bfd8fbc05f5ef7293ce0ddf"}]},"facade":{"worker":"kt133-tpu-plovdiv-kt125-local-auth","baseVersion":"90ec77a9-f584-4b7f-9037-6cb3065a06fa","sha256":"7be292b2d182494c9c19756b16c3a0e46e37aa540e512abb96c25a19fe5075f2","modules":[{"module":"gateway.mjs","sha256":"0a99db1079e0b9ad97b24101bcce54535ec63ef654f208ec333201cfd3e55542"}]},"portal":{"worker":"tpu-plovdiv-kt134-test","baseVersion":"21be144a-fb1e-4a21-b309-dd573d700508","sha256":"0663d8f011325b4d1357c8d26e78673693b29af8c46a30b4954752f510740b93","modules":[{"module":"28f511c4b8f19b22dd8175392a24ab21dbf2a9b7-KT134_AUTO_VISUAL_DEMO.html","sha256":"f168d35a7e09be69a47adbc9e249c8613f4b9a10820f2ed7c12d2f2c75da8487"},{"module":"3d9a892f95e9a3ebd0e62b6540ae3b1b55abe1ea-KT134_PROTECTED_INTEGRATION_UI.html","sha256":"3d9a892f95e9a3ebd0e62b6540ae3b1b55abe1ea21c2dfffe4cd4df1b667f3a0"},{"module":"6e2b9475f6eba9c89418802b2adc2233867d4666-KT134_EMBEDDED_DASHBOARD.html","sha256":"9103ef3e13d828fca55f29c8c4d19ae7431b47282c2c3d8422c984caeabfa328"},{"module":"8388b03bef223bce91845adfdbcfdba16b8b3b0d-KT134_CINEMATIC_DASHBOARD_PREVIEW.html","sha256":"c64bf2ef6e78bad8903295146bdf47c2b70ac9cd4a6d6aab91337af22558be38"},{"module":"a9add6473d4f5c0fa45f98f64aabdcbcdbd6cce9-KT134_CINEMATIC_PORTAL_PREVIEW.html","sha256":"d61d726c680d1a6958c2f70ac715e7cc65c240d83fc90045eea19739d5098ad4"},{"module":"c9916a383270b99525eae70e10dbdaa8bd3bb487-KT134_CINEMATIC_AUTOMATIC_PREVIEW.html","sha256":"c9916a383270b99525eae70e10dbdaa8bd3bb48770dbfa983e286245efc67ee5"},{"module":"df364b7453dcc9e8a5df4664c7c8651515d5ec1e-KT134_TEST_PROEKT_OTGOVOR_VAZRAZHENIE.docx","sha256":"9313a3441560472938e98137464b4dd83ec5087d837da421a3d3d70f3fb2e8a9"},{"module":"kt134-kt125-bridge-staging-worker.js","sha256":"166ce6b4a9c46b80d27dad65b052ec0a91df7118d0e32be14a7e86c2ce69fec0"}]}},"pins":{"signedNative":{"KT131_AUTHOR_VERSION":"signedAuthor"},"facade":{"KT131_NATIVE_VERSION":"signedNative"},"recoveryFacade":{"KT131_NATIVE_VERSION":"recoverySignedNative"}},"candidate":"339c0bd90678d575fdffb743585221951423d559","ids":{"recoveryNative":"6a1d5341-89f7-40b1-a5ba-c2435e8aa306","recoverySignedNative":"388ccdcb-51d7-4f5c-830a-88f13667dae7","recoveryFacade":"b0a11620-af18-4d74-91bb-eb91163a9b6f","signedAuthor":"9afaee9b-7192-4002-990f-1d0e0dcd4e04","automatic":"61d4f64c-bbbd-4fb5-9f48-1e6966b0f2e0","native":"490ec7d0-71c8-432d-9b95-84dfd44d629b","signedNative":"8e0b0057-46f5-4098-92e5-ca2fab739147","facade":"d189e325-0564-44f4-80ce-2077ef4f70d2","portal":"ef85c81b-1e90-4b9f-9940-73dfca155e3a"},"peerEG":["9d8164e2-44b9-4f05-85f1-d774964e1cd7","d541c6d2-2038-4c74-bbc0-e19f36ebcfcc","60dd05e2-efb9-445d-a744-cff04de75bb2"]}
+          END_FILE
+          cat > "$RUNNER_TEMP/common.mjs" <<'END_FILE'
+          import {readFileSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          import {isDeepStrictEqual as same} from 'node:util';
+          import {planRelease,workers,moduleHashes} from './src/kt134-auto/kt134-release-plan.mjs';
+          import {switchTraffic} from './switch.mjs';
+          import {accept} from './accept.mjs';
+          const read=f=>JSON.parse(readFileSync(new URL(f,import.meta.url)));
+          const ctl=read('control.json'),m=read('approved.json'),ids=m.ids;
+          const plan=planRelease(ctl.before,ids);
+          const base='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/';
+          const env=process.env,mode=env.MODE;
+          const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+          const check=(condition,message)=>{if(!condition)throw Error(message)};
+          const notice=(name,value)=>console.log('::notice title=KT134 '+name+'::'+JSON.stringify(value));
+          const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
+          function hash(data){
+           const x={...data};
+           for(const k of ['modules','bindings'])if(Array.isArray(x[k]))x[k]=[...x[k]].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
+           return createHash('sha256').update(JSON.stringify(canonical(x))).digest('hex');
+          }
+          async function request(path,body){
+           const headers={Authorization:'Bearer '+env.CF_TOKEN};
+           if(body)headers['Content-Type']='application/json';
+           const res=await fetch(base+path,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(60000)});
+           const v=await res.json().catch(()=>({}));
+           if(!v.success||!res.ok){
+            notice('Provider',{status:res.status,codes:(v.errors??[]).map(e=>Number(e.code))});
+            throw Error('HTTP '+res.status);
+           }
+           return v.result;
+          }
+          const current=async w=>(await request('scripts/'+w+'/deployments')).deployments[0];
+          async function version(name,id){
+           check(uuid.test(id),'ID_FORMAT');
+           const v=await request('workers/'+name+'/versions/'+id+'?include=modules');
+           check(v.id===id&&v.modules?.length>0,'VERSION_MISSING');
+           return v;
+          }
+          async function deploy(name,versions){
+           const possible=[...plan.restoreBeforeWrites,...plan.restoreWithCompatibleReaders,...(mode==='activate'?plan.activate:[])];
+           check(possible.some(step=>step.worker===name&&same(step.to,versions)),'UNAPPROVED_TARGET');
+           return request('scripts/'+name+'/deployments',{strategy:'percentage',versions});
+          }
+          const peers=ctl.direct.slice(0,2);
+          const binding=(d,key)=>d.bindings.find(b=>b.name===key);
+          const initialPeers={};
+          async function boundary(){
+           await Promise.all(peers.map(async peer=>{
+            const dep=await current(peer.worker);
+            check(dep.versions.length===1&&dep.versions[0].version_id===peer.version_id&&dep.versions[0].percentage===100,'PEER_DRIFT');
+            if(initialPeers[peer.worker])check(dep.id===initialPeers[peer.worker],'PEER_DRIFT');
+            else initialPeers[peer.worker]=dep.id;
+           }));
+          }
+          async function verify(){
+           check(m.candidate===ctl.candidate&&m.candidate==='339c0bd90678d575fdffb743585221951423d559'&&!plan.symbolic,'IDENTITY');
+           check(['activate','restore','restoreBeforeWrites'].includes(mode),'ACTION');
+           await boundary();
+           for(const [index,peer] of peers.entries()){
+            const pv=await version(peer.worker,peer.version_id);
+            check(binding(pv,'KT131_NATIVE')?.service===workers.native&&binding(pv,'KT131_NATIVE_VERSION')?.text===peer.KT131_NATIVE_VERSION,'PEER_NATIVE');
+            const p=await version(workers.native,peer.KT131_NATIVE_VERSION),id=binding(p,'KT131_AUTHOR_VERSION')?.text;
+            check(binding(p,'KT128_AUTHOR')?.service===workers.author&&id===m.peerEG[index]&&!Object.hasOwn(ctl.versions,id)&&!Object.values(ids).includes(id),'PEER_EG');
+            await version(workers.author,id);
+           }
+           const original={};
+           for(const [name,baseState] of Object.entries(ctl.before)){
+            const worker=workers[name];
+            if(mode==='activate')check(hash(await request('scripts/'+worker+'/settings'))===ctl.settings[worker],'SETTINGS_DRIFT');
+            for(const row of baseState.versions){
+             const id=row.version_id,v=await version(worker,id);
+             check(hash(v)===ctl.versions[id],'BASE_DRIFT');original[id]=v;
+            }
+           }
+           for(const role of plan.stage){
+            if(mode!=='activate'&&!role.startsWith('recovery'))continue;
+            const desc=m.packages[role],v=await version(desc.worker,ids[role]),old=original[desc.baseVersion];
+            check(desc.sha256===ctl.packages[role]&&v.main_module===old.main_module&&same(moduleHashes(v.modules),desc.modules),'MODULE_DRIFT');
+            check(v.usage_model===old.usage_model&&v.compatibility_date===old.compatibility_date&&same(v.limits,old.limits)&&same(v.compatibility_flags||[],old.compatibility_flags||[]),'RUNTIME_DRIFT');
+            const bindings=old.bindings.map(b=>m.pins[role]?.[b.name]?{...b,text:ids[m.pins[role][b.name]]}:b);
+            check(hash({bindings:v.bindings})===hash({bindings}),'BINDING_DRIFT');
+           }
+           await boundary();
+           notice('Ready',{mode,candidate:ctl.candidate,peers:peers.length});
+          }
+          const notes=[];
+          const journal=async data=>{
+           if(!data.phase.startsWith('before-'))notes.push(data);
+          };
+          async function acceptance(phase){
+           const restore=phase==='restore';
+           let result;
+           for(const pause of [2000,4500,9000,15000]){
+            await new Promise(resolve=>setTimeout(resolve,pause));
+            result=await accept();
+            if(restore)for(const x of result.checks)if(['evidenceAcl','evidenceClaimAcl'].includes(x.name))x.ok=x.status===404;
+            result.ok=result.checks.every(v=>v.ok);
+            if(result.ok)break;
+            if(!result.checks.some(x=>!x.ok&&['evidenceAcl','evidenceClaimAcl'].includes(x.name)&&x.status===(restore?403:404)))break;
+           }
+           notice(restore?'Restored checks':'Production checks',result);
+           return result;
+          }
+          async function extraHealth(){
+           const results=[];
+           for(const worker of [workers.author,workers.automatic]){
+            for(const path of (worker===workers.author?['/health']:['/health','/legal-archive-health'])){
+             let status=0,ok=false;
+             try{
+              const r=await fetch('https://'+worker+'.emilgergov.workers.dev'+path,{redirect:'manual',signal:AbortSignal.timeout(20000),cache:'no-store'});
+              status=r.status;
+              const d=await r.json();
+              ok=status===200&&(path==='/health'? d.status==='online'&&d.apiKeyConfigured===true&&d.stage4Contract==='KT115_EXPERT_PREVIEW_V1'&&d.stage5Contract==='KT117_DOCUMENT_DRAFT_V1':
+               d.status==='ready'&&d.archiveSHA256==='8d3851affd72fb44b4d663920196e00ec317c8e45d36fc16c6ad6b0ce965226c'&&d.requiredProvisionsVerified===7);
+             }catch{}
+             results.push({worker,path,status,ok});
+            }
+           }
+           return results;
+          }
+          let phase='verification';
+          try{
+           await verify();
+           phase='switch';
+           const result=await switchTraffic({plan,mode,current,deploy,boundary,journal,accept:acceptance});
+           notice('Release',{mode,ok:result.ok,deployments:result.deployments});
+           phase='additional reads';
+           notice('EG Health',await extraHealth());
+          }catch(err){
+           const message=String(err?.message||'');
+           const code=/^[A-Z_]{2,62}$/.test(message)?message:'INCOMPLETE';
+           notice('Control stop',{phase,mode,code});
+           process.exitCode=1;
+          }finally{
+           notice('Confirmed transitions',notes.map(v=>v.phase));
+           if(notes.length)notice('Last observed',notes.at(-1));
+          }
+          END_FILE
+          cat > "$RUNNER_TEMP/switch.mjs" <<'END_FILE'
+          // The caller verifies the exact staged packages and the peer bindings.
+          // Every POST is followed by a fresh read. Never retry a deployment POST.
+          const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+          const check = (ok,code) => { if (!ok) throw Error(code); };
+          function shape(rows){
+           check(Array.isArray(rows) && rows.length && rows.every(r=>uuid.test(r.version_id) &&
+            Number.isFinite(r.percentage) && r.percentage>=0 && r.percentage<=100) &&
+            new Set(rows.map(r=>r.version_id)).size===rows.length &&
+            rows.reduce((sum,r)=>sum+r.percentage,0)===100,'INVALID_ALLOCATION');
+           return rows.map(r=>r.version_id+':'+r.percentage).sort().join(',');
+          }
+          const same = (a,b) => shape(a)===shape(b);
+
+          export async function switchTraffic({plan,mode,current,deploy,boundary,journal,accept}){
+           const steps=plan.activate, exact=plan.restoreBeforeWrites, compatible=plan.restoreWithCompatibleReaders;
+           check(['activate','restore','restoreBeforeWrites'].includes(mode) && plan.symbolic===false &&
+            steps.length===5 && exact.length===5 && compatible.length===5 &&
+            new Set(steps.map(s=>s.worker)).size===5 &&
+            steps[2].worker==='tpu-plovdiv-kt125-local-auth','INVALID_RELEASE');
+           for(const [i,s] of steps.entries()){
+            check(uuid.test(s.expectedDeployment)&&!same(s.from,s.to),'INVALID_SWITCH');
+            for(const undo of [exact[4-i],compatible[4-i]]){
+             check(undo.worker===s.worker && same(undo.from,s.to) && !same(undo.to,s.to),'INVALID_RECOVERY');
+            }
+            check(same(exact[4-i].to,s.from) && same(compatible[4-i].to,s.from)===(i!==2&&i!==3),'INVALID_RECOVERY_TARGET');
+           }
+           async function observe(worker){
+            const {id,versions}=await current(worker);
+            check(uuid.test(id),'INVALID_DEPLOYMENT');
+            shape(versions);
+            return {id,versions:versions.map(({version_id,percentage})=>({version_id,percentage}))};
+           }
+           const expected=new Map();
+           async function reconcile(){
+            const [, ...samples]=await Promise.all([boundary(),...steps.map(({worker})=>observe(worker))]);
+            for(const [i,{worker}] of steps.entries()){
+             const dep=samples[i], prior=expected.get(worker);
+             if(prior)check(prior.id===dep.id && same(prior.versions,dep.versions),'CONCURRENT_CHANGE');
+             else expected.set(worker,dep);
+            }
+           }
+           const ids=()=>Object.fromEntries([...expected].map(([name,v])=>[name,v.id]));
+           const note=phase=>journal({phase,deployments:ids()});
+           await reconcile();
+           function at(step,rows){return same(expected.get(step.worker).versions,rows);}
+           // A separate recovery invocation may enter at any completed prefix of the
+           // five switches, including a prefix of either reverse sequence.
+           function recovery(){
+            const state=steps.map(s=>shape(expected.get(s.worker).versions)).join('|');
+            let known=false;
+            for(let n=0;n<=steps.length;n++){
+             for(const undo of n<3?[exact]:[exact,compatible]){
+              const vector=steps.map((s,i)=>shape(i<n?s.to:s.from));
+              if(vector.join('|')===state)known=true;
+              for(const [j,s] of undo.entries()){
+               vector[4-j]=shape(s.to);
+               if(vector.join('|')===state)known=true;
+              }
+             }
+            }
+            check(known,'UNRECOGNIZED_ROLLOUT_STATE');
+            // Until native KT125 actually changes, the original readers still work.
+            const exposed=!at(steps[2],steps[2].from)||!at(steps[3],steps[3].from);
+            return mode!=='restoreBeforeWrites'&&exposed?compatible:exact;
+           }
+           let uncertain=false, changed=false;
+           async function change(step,phase){
+            if(at(step,step.to))return;
+            const worker=step.worker, prior=expected.get(worker);
+            await note('before-'+phase);
+            await reconcile();
+            uncertain=true;
+            let result,failed=false;
+            try{result=await deploy(worker,step.to);}
+            catch(error){
+             failed=true;
+             // A definite rejection cannot have committed. For an ambiguous response
+             // allow propagation before deciding whether a reverse move is safe.
+             if(/HTTP 4\d\d\b/.test(error?.message??'')){
+              await reconcile();uncertain=false;throw Error('DEPLOYMENT_REJECTED');
+             }
+            }
+            const deadline=Date.now()+90000;
+            for(;;){
+             const dep=await observe(worker);
+             if(same(dep.versions,step.to)){
+              check(dep.id!==prior.id && (!result?.id||dep.id===result.id),'UNEXPECTED_DEPLOYMENT');
+              expected.set(worker,dep);uncertain=false;changed=true;
+              await reconcile();
+              await note(phase);
+              if(failed&&phase==='activated')throw Error('DEPLOYMENT_RESPONSE_LOST');
+              return;
+             }
+             check(prior.id===dep.id&&same(dep.versions,prior.versions),'CONCURRENT_CHANGE');
+             check(Date.now()<deadline,'DEPLOYMENT_UNCONFIRMED');
+             await new Promise(resolve=>setTimeout(resolve,1500));
+            }
+           }
+           async function finish(phase){
+            await reconcile();
+            const result=await accept(phase==='restored'?'restore':'activate');
+            check(result?.ok===true,'ROUTE_CHECK_FAILED');
+            await reconcile();
+            await note(phase);
+            return {ok:true,checks:result.checks,mode,deployments:ids()};
+           }
+           async function undo(){
+            await reconcile();
+            for(const s of recovery())await change(s,'restored-step');
+            return finish('restored');
+           }
+           if(mode!=='activate')return undo();
+           for(const s of steps)check(at(s,s.from) && expected.get(s.worker).id===s.expectedDeployment,'BASELINE_CHANGED');
+           try{
+            for(const s of steps)await change(s,'activated');
+            return await finish('awaiting-expert-acceptance');
+           }catch(error){
+            if(uncertain)throw Error('DEPLOYMENT_UNCERTAIN_RECONCILE_FIRST');
+            if(!changed)throw error;
+            await undo();
+            throw Error('ACTIVATION_FAILED_RESTORED');
+           }
+          }
+          END_FILE
+          cat > "$RUNNER_TEMP/accept.mjs" <<'END_FILE'
+          // Anonymous, read-only acceptance of the public KT134 portal. No browser,
+          // redirects, session state, mutable endpoints, model calls or response logs.
+          const portal = 'https://tpu-plovdiv-kt134-test.emilgergov.workers.dev';
+          const transient = new Set([408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524]);
+          const mime = (response, type) =>
+            response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === type;
+          const json = predicate => async response =>
+            mime(response, 'application/json') && predicate(await response.json());
+          const html = (...markers) => async response => {
+            if (!mime(response, 'text/html')) return false;
+            const control = (response.headers.get('cache-control') || '').toLowerCase().split(',').map(s => s.trim());
+            if (!control.includes('no-store') || !control.includes('private')) return false;
+            const body = await response.text();
+            return markers.every(marker => body.includes(marker));
+          };
+          const login = response => {
+            const target = response.headers.get('location');
+            return !!target && new URL(target, portal).href === portal + '/auth/login';
+          };
+          const needsLogin = json(data => data.error === 'KT125_LOGIN_REQUIRED');
+          const forbidden = json(data => data.error === 'forbidden');
+          const probes = [
+            ['dashboard', '/kt134/dashboard?preview=cinematic', 200, html('id="auto"', 'id="all-panels"')],
+            ['automaticScreen', '/kt134/final-test?preview=cinematic', 200, html('id="start"', 'id="kt134-percent"')],
+            ['storageBindings', '/kt134/health', 200, json(data => data.ready === true &&
+              data.bindings?.DB === true && data.bindings?.BUCKET === true)],
+            ['kt125Bridge', '/kt134/kt125-bridge-check', 200, json(data =>
+              data.bridge === 'native_kt125_service_reachable' && Number.isInteger(data.upstreamStatus) &&
+              data.upstreamStatus >= 200 && data.upstreamStatus < 400 && data.authenticated === false &&
+              data.caseDataRead === false && data.caseDataWritten === false)],
+            ['nativeRpc', '/kt134/native-authorization-health', 200, json(data =>
+              data.ready === true && data.source === 'KT125_NATIVE_RPC' &&
+              data.rejectsInvalidSession === true && data.realCaseDataRead === false)],
+            ['v11Bridge', '/kt134/normative-bridge-check', 200, json(data =>
+              data.ready === true && data.archiveVerified === true && data.upstreamStatus === 200 &&
+              data.legalStatus === 'ready' && Number.isInteger(data.exactProvisionsReady) &&
+              data.exactProvisionsReady >= 7 && data.requiredProvisionsVerified === 7 && data.caseDataRead === false)],
+            ['automaticBindings', '/kt134/automatic-health', 200, json(data =>
+              data.ready === true && data.nativeKt125Service === true && data.egServerSecretConfigured === true &&
+              data.protectedRoute === '/kt134/automatic/draft' && data.expertFinalApprovalAutomatic === false)],
+            ['registryAcl', '/kt126/registry', 401, needsLogin],
+            ['caseListAcl', '/kt134/available-cases', 401, needsLogin],
+            ['classicAcl', '/module/vt03/kt80/KT83_VT02_P1_P6_VISUAL_TEST.html', 303, login],
+            ['registryClientAcl', '/kt126/client.js', 303, login],
+            ['evidenceAcl', '/kt134/internal/original-evidence', 403, forbidden],
+            ['evidenceClaimAcl', '/kt134/internal/original-evidence/claim', 403, forbidden],
+          ];
+
+          async function probe([name, path, expected, valid]) {
+            const waits = [0, 2500, 6000];
+            for (let attempt = 0; attempt < waits.length; attempt++) {
+              if (attempt) await new Promise(resolve => setTimeout(resolve, waits[attempt]));
+              let response, status = 0, ok = false;
+              try {
+                response = await fetch(portal + path, {
+                  method: 'GET', redirect: 'manual', credentials: 'omit', cache: 'no-store',
+                  signal: AbortSignal.timeout(12000),
+                });
+                status = response.status;
+                if (status === expected) ok = (await valid(response)) === true;
+              } catch {
+                // A transport failure before headers has status 0. Never propagate
+                // exception text, response bodies, redirect values or arbitrary headers.
+              } finally {
+                if (response?.body && !response.bodyUsed) await response.body.cancel().catch(() => {});
+              }
+              if (ok || attempt === waits.length - 1 || (status !== 0 && !transient.has(status)))
+                return {name, status, ok};
+            }
+          }
+
+          export async function accept() {
+            const checks = await Promise.all(probes.map(probe));
+            return {ok: checks.every(check => check.ok), checks};
+          }
+          END_FILE
+      - name: Verify the selected state, coordinate traffic, check public contracts, restore on regression
+        shell: bash
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          node common.mjs 2>/dev/null
