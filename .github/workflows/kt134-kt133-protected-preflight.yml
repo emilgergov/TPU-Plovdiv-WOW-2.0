@@ -1,0 +1,442 @@
+name: KT134 E5B controlled activation of automatic and portal
+'on':
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Reviewed immutable activation workflow commit (full SHA)
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency: wow-public-worker-rollout
+jobs:
+  inspect:
+    if: >-
+      github.repository == 'emilgergov/TPU-Plovdiv-WOW-2.0' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/kt134-339c0bd9-e5blive01' &&
+      github.actor == github.repository_owner && github.run_attempt == '1' &&
+      github.sha == inputs.expected_sha &&
+      github.workflow_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Verify the reviewed activation workflow
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$GITHUB_SHA" && "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" ]]
+          [[ "$GITHUB_ACTOR" == "$GITHUB_REPOSITORY_OWNER" && "$GITHUB_REF" == refs/heads/kt134-339c0bd9-e5blive01 ]]
+      - name: Activate only selected versions with verified reverse recovery
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          cat > "$RUNNER_TEMP/e5.json" <<'END_FILE'
+          {
+            "candidate": "bd4463031bd7ac0eeefa38b866b697e5182c3835",
+            "ref": "kt134-339c0bd9-e5blive01",
+            "dependencies": [
+              {
+                "worker": "tpu-plovdiv-ai-author-v27",
+                "id": "d682e54d-d36b-42ad-bfb8-b24304430eb8",
+                "versions": [
+                  {
+                    "version_id": "31de45cc-4b8a-4505-9716-87bb7fa621f2",
+                    "percentage": 100
+                  },
+                  {
+                    "version_id": "9afaee9b-7192-4002-990f-1d0e0dcd4e04",
+                    "percentage": 0
+                  }
+                ]
+              },
+              {
+                "worker": "tpu-plovdiv-kt125-local-auth",
+                "id": "9b7b1921-0344-41b2-81bc-0679ccd12f0c",
+                "versions": [
+                  {
+                    "version_id": "490ec7d0-71c8-432d-9b95-84dfd44d629b",
+                    "percentage": 100
+                  },
+                  {
+                    "version_id": "8e0b0057-46f5-4098-92e5-ca2fab739147",
+                    "percentage": 0
+                  }
+                ]
+              },
+              {
+                "worker": "kt133-tpu-plovdiv-kt125-local-auth",
+                "id": "68d86198-531d-4e3b-a165-349a7532dc52",
+                "versions": [
+                  {
+                    "version_id": "d189e325-0564-44f4-80ce-2077ef4f70d2",
+                    "percentage": 100
+                  }
+                ]
+              }
+            ],
+            "roles": {
+              "automatic": {
+                "staged": {
+                  "candidate": "bd4463031bd7ac0eeefa38b866b697e5182c3835",
+                  "worker": "tpu-plovdiv-kt134-eg-test",
+                  "baseVersion": "8d62c80c-39ea-4116-a7c1-3517c5378bd5",
+                  "version": "26fe1e5f-42f1-4265-8d7e-1fce41681725",
+                  "deployment": "9485b388-6363-4113-8c33-d174fc96dd25",
+                  "sha256": "d1ba507054d5f9b9a34e90fbf582db287c2a30e0171fc3dd881736859f102f19",
+                  "modules": 1,
+                  "inherited": 4,
+                  "traffic": 0,
+                  "live": 100
+                },
+                "modules": [
+                  {
+                    "module": "worker.js",
+                    "sha256": "9a4afc80a5d8c97bf2f550b017d558a29d97f7e4797f50cee87aa783ec56087a"
+                  }
+                ],
+                "prior": [
+                  {
+                    "module": "worker.js",
+                    "sha256": "5cd15c6fe5ae45850ad7ffb64b24f503c85fee5806b905ba0713828c4f5c7fec"
+                  }
+                ],
+                "stageRun": 49034383380,
+                "stageCommit": "995600451387f18f173bb52dec3569e0f131794b"
+              },
+              "portal": {
+                "staged": {
+                  "candidate": "bd4463031bd7ac0eeefa38b866b697e5182c3835",
+                  "worker": "tpu-plovdiv-kt134-test",
+                  "baseVersion": "8803634b-8826-4fa4-a59a-d6c56366e6ff",
+                  "version": "554d5a49-8a46-4ab7-bdf2-7279c2493a58",
+                  "deployment": "f565f161-2163-42a0-a867-a2537559275d",
+                  "sha256": "12a475a33653de592a269a54f639926ebd41ea2dc398c5e96587c6c02d56716c",
+                  "modules": 8,
+                  "inherited": 8,
+                  "traffic": 0,
+                  "live": 100
+                },
+                "modules": [
+                  {
+                    "module": "28f511c4b8f19b22dd8175392a24ab21dbf2a9b7-KT134_AUTO_VISUAL_DEMO.html",
+                    "sha256": "f168d35a7e09be69a47adbc9e249c8613f4b9a10820f2ed7c12d2f2c75da8487"
+                  },
+                  {
+                    "module": "53a67032164f2d48ecd6dc6fe0101faa9adbad6f-KT134_PROTECTED_INTEGRATION_UI.html",
+                    "sha256": "53a67032164f2d48ecd6dc6fe0101faa9adbad6f557bca9e9e8f64619c3982af"
+                  },
+                  {
+                    "module": "6e2b9475f6eba9c89418802b2adc2233867d4666-KT134_EMBEDDED_DASHBOARD.html",
+                    "sha256": "9103ef3e13d828fca55f29c8c4d19ae7431b47282c2c3d8422c984caeabfa328"
+                  },
+                  {
+                    "module": "8388b03bef223bce91845adfdbcfdba16b8b3b0d-KT134_CINEMATIC_DASHBOARD_PREVIEW.html",
+                    "sha256": "c64bf2ef6e78bad8903295146bdf47c2b70ac9cd4a6d6aab91337af22558be38"
+                  },
+                  {
+                    "module": "a9add6473d4f5c0fa45f98f64aabdcbcdbd6cce9-KT134_CINEMATIC_PORTAL_PREVIEW.html",
+                    "sha256": "d61d726c680d1a6958c2f70ac715e7cc65c240d83fc90045eea19739d5098ad4"
+                  },
+                  {
+                    "module": "c14fce24a4ce33217ef03dd547e52f00daf3db98-KT134_CINEMATIC_AUTOMATIC_PREVIEW.html",
+                    "sha256": "c14fce24a4ce33217ef03dd547e52f00daf3db98bddbf1dd2a4c3aec1f8dfcdd"
+                  },
+                  {
+                    "module": "df364b7453dcc9e8a5df4664c7c8651515d5ec1e-KT134_TEST_PROEKT_OTGOVOR_VAZRAZHENIE.docx",
+                    "sha256": "9313a3441560472938e98137464b4dd83ec5087d837da421a3d3d70f3fb2e8a9"
+                  },
+                  {
+                    "module": "kt134-kt125-bridge-staging-worker.js",
+                    "sha256": "02074a656554a615a479f3040dd463f7410857e1da3870d1cf3ab1872051e287"
+                  }
+                ],
+                "prior": [
+                  {
+                    "module": "28f511c4b8f19b22dd8175392a24ab21dbf2a9b7-KT134_AUTO_VISUAL_DEMO.html",
+                    "sha256": "f168d35a7e09be69a47adbc9e249c8613f4b9a10820f2ed7c12d2f2c75da8487"
+                  },
+                  {
+                    "module": "53a67032164f2d48ecd6dc6fe0101faa9adbad6f-KT134_PROTECTED_INTEGRATION_UI.html",
+                    "sha256": "53a67032164f2d48ecd6dc6fe0101faa9adbad6f557bca9e9e8f64619c3982af"
+                  },
+                  {
+                    "module": "6e2b9475f6eba9c89418802b2adc2233867d4666-KT134_EMBEDDED_DASHBOARD.html",
+                    "sha256": "9103ef3e13d828fca55f29c8c4d19ae7431b47282c2c3d8422c984caeabfa328"
+                  },
+                  {
+                    "module": "8388b03bef223bce91845adfdbcfdba16b8b3b0d-KT134_CINEMATIC_DASHBOARD_PREVIEW.html",
+                    "sha256": "c64bf2ef6e78bad8903295146bdf47c2b70ac9cd4a6d6aab91337af22558be38"
+                  },
+                  {
+                    "module": "a9add6473d4f5c0fa45f98f64aabdcbcdbd6cce9-KT134_CINEMATIC_PORTAL_PREVIEW.html",
+                    "sha256": "d61d726c680d1a6958c2f70ac715e7cc65c240d83fc90045eea19739d5098ad4"
+                  },
+                  {
+                    "module": "c14fce24a4ce33217ef03dd547e52f00daf3db98-KT134_CINEMATIC_AUTOMATIC_PREVIEW.html",
+                    "sha256": "c14fce24a4ce33217ef03dd547e52f00daf3db98bddbf1dd2a4c3aec1f8dfcdd"
+                  },
+                  {
+                    "module": "df364b7453dcc9e8a5df4664c7c8651515d5ec1e-KT134_TEST_PROEKT_OTGOVOR_VAZRAZHENIE.docx",
+                    "sha256": "9313a3441560472938e98137464b4dd83ec5087d837da421a3d3d70f3fb2e8a9"
+                  },
+                  {
+                    "module": "kt134-kt125-bridge-staging-worker.js",
+                    "sha256": "a92b07abbde43abb7f12fa9783a004459e56d2d152b5bdea9caff661097f63ea"
+                  }
+                ],
+                "stageRun": 49034430846,
+                "stageCommit": "d7a1a2ff5956e11f7f4d003f78bd4d151f73047d"
+              }
+            },
+            "selected": [
+              "automatic",
+              "portal"
+            ]
+          }
+          END_FILE
+          cat > "$RUNNER_TEMP/activate.mjs" <<'END_FILE'
+          // Reviewed stage receipts and read-back digests only. Never creates new Worker versions.
+          import {createHash} from 'node:crypto';
+          import {isDeepStrictEqual as same} from 'node:util';
+          import {readFileSync} from 'node:fs';
+          const env=process.env,ctl=JSON.parse(readFileSync(env.RUNNER_TEMP+'/e5.json'));
+          const base='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/';
+          const origin='https://tpu-plovdiv-kt134-test.emilgergov.workers.dev';
+          const eg='https://tpu-plovdiv-kt134-eg-test.emilgergov.workers.dev';
+          const header='X-KT134-Round-Protocol';
+          const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+          const check=v=>{if(!v)throw Error('check');};
+          const notice=(k,v)=>console.log('::notice title=KT134 '+k+'::'+JSON.stringify(v));
+          const pause=ms=>new Promise(r=>setTimeout(r,ms));
+          const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+          const sort=items=>[...items].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
+          const ranks=['automatic','portal'];
+          const selected=role=>ctl.selected.includes(role);
+          const details=role=>selected(role)?ctl.roles[role].staged:ctl.roles[role].live;
+          const fixed={
+           automatic:['tpu-plovdiv-kt134-eg-test','8d62c80c-39ea-4116-a7c1-3517c5378bd5','9485b388-6363-4113-8c33-d174fc96dd25',1,4],
+           portal:['tpu-plovdiv-kt134-test','8803634b-8826-4fa4-a59a-d6c56366e6ff','f565f161-2163-42a0-a867-a2537559275d',8,8]
+          };
+          const prior={},live={},modules={},attempts=new Set(),confirmed=new Set(),uncertain=new Set();
+          let phase='initial',http=0;
+          const sorted=rows=>rows.map(({version_id,percentage})=>({version_id,percentage})).sort((a,b)=>b.percentage-a.percentage);
+          async function api(path,write){
+           let body;
+           const headers={Authorization:'Bearer '+env.CF_TOKEN};
+           if(write){
+            const {role,reverse}=write;
+            check(ranks.includes(role)&&selected(role)&&path==='scripts/'+fixed[role][0]+'/deployments');
+            const v=ctl.roles[role].staged;
+            const target=reverse?v.baseVersion:v.version;
+            check(!attempts.has(target)&&uuid.test(target));
+            check(reverse?confirmed.has(role):!confirmed.has(role));
+            if(!reverse)check(role==='automatic'||!selected('automatic')?attempts.size===0:confirmed.has('automatic'));
+            if(reverse&&role==='automatic')check(!confirmed.has('portal')&&!uncertain.has('portal'));
+            attempts.add(target);uncertain.add(role);
+            headers['Content-Type']='application/json';
+            body=JSON.stringify({strategy:'percentage',versions:[{version_id:target,percentage:100}]});
+           }
+           http=0;
+           const r=await fetch(base+path,{method:write?'POST':'GET',headers,body,redirect:'error',signal:AbortSignal.timeout(30000)});
+           http=r.status;
+           const data=await r.json();check(r.ok&&data.success);
+           return data.result;
+          }
+          async function allocation(worker){
+           const d=(await api('scripts/'+worker+'/deployments')).deployments[0];
+           check(uuid.test(d.id)&&Array.isArray(d.versions));
+           return {id:d.id,versions:sorted(d.versions)};
+          }
+          async function current(role){
+           const d=await allocation(fixed[role][0]);
+           check(d.versions.length===1&&d.versions[0].percentage===100&&uuid.test(d.versions[0].version_id));
+           return {id:d.id,version:d.versions[0].version_id};
+          }
+          async function deps(){
+           await Promise.all(ctl.dependencies.map(async d=>{
+            check(same(await allocation(d.worker),{id:d.id,versions:sorted(d.versions)}));
+           }));
+          }
+          async function guard(){
+           await Promise.all([deps(),...ranks.map(async role=>check(same(await current(role),live[role])))]);
+          }
+          async function load(role,target){
+           const {prior:old,modules:next}=ctl.roles[role];
+           const s=details(role);
+           const id=target?s.version:prior[role].version;
+           const v=await api('workers/'+s.worker+'/versions/'+id+'?include=modules');
+           check(v.id===id&&v.modules.length===s.modules&&v.bindings.length===s.inherited);
+           check(new Set(v.bindings.map(b=>b.name)).size===s.inherited);
+           check(same(sort(v.modules).map(m=>({module:m.name,sha256:sha(Buffer.from(m.content_base64,'base64'))})),target?next:old));
+           return v;
+          }
+          async function verify(role){
+           const baseline=await load(role,false);
+           if(!selected(role)){modules[role]={baseline,staged:baseline};return;}
+           const staged=await load(role,true);
+           check(same(sort(baseline.bindings),sort(staged.bindings)));
+           for(const k of ['limits','compatibility_date','compatibility_flags','main_module','usage_model'])check(same(staged[k],baseline[k]));
+           const {prior:a,modules:b}=ctl.roles[role];
+           check(same(a.map(m=>m.module),b.map(m=>m.module)));
+           check(same(a.filter((m,i)=>m.sha256!==b[i].sha256).map(m=>m.module),[baseline.main_module]));
+           modules[role]={baseline,staged};
+          }
+          async function change(role,reverse=false){
+           if(!reverse)await guard();
+           if(reverse&&role==='automatic')check(same(await current('portal'),live.portal)&&live.portal.version===prior.portal.version);
+           const before=live[role];
+           check(same(await current(role),before));
+           const v=ctl.roles[role].staged;
+           const target=reverse?v.baseVersion:v.version;
+           check(before.version===(reverse?v.version:v.baseVersion));
+           let received;
+           try{received=await api('scripts/'+v.worker+'/deployments',{role,reverse});}
+           catch{/* Never repeat a POST after a lost response. Reconcile only by GET. */}
+           let last;
+           for(const ms of [0,1500,3000,6000,10000,15000]){
+            if(ms)await pause(ms);
+            try{last=await current(role);}catch{last=undefined;continue;}
+            if(last.version===target&&last.id!==before.id){
+             check(!received?.id||received.id===last.id);
+             live[role]=last;uncertain.delete(role);
+             if(reverse)confirmed.delete(role);else confirmed.add(role);
+             notice(reverse?'Recovered '+role:'Active '+role,last);
+             return;
+            }
+            check(same(last,before));
+           }
+           if(last&&same(last,before))uncertain.delete(role);
+           throw Error('unconfirmed');
+          }
+          const options=()=>({cache:'no-store',redirect:'manual',credentials:'omit',signal:AbortSignal.timeout(12000)});
+          async function probe(name,make,valid){
+           let status=0;
+           for(const ms of [0,3000,6000,12000,15000]){
+            if(ms)await pause(ms);
+            let r;
+            try{
+             status=0;r=await make();status=r.status;
+             if(await valid(r))return {name,status,ok:true};
+            }catch{}
+            finally{if(r?.body&&!r.bodyUsed)await r.body.cancel().catch(()=>{});}
+           }
+           return {name,status,ok:false};
+          }
+          function protocol(required){
+           return probe(required?'roundProtocol':'legalArchive',()=>fetch(eg+'/legal-archive-health',{...options(),headers:required?{[header]:'1'}:{}}),async r=>{
+            const data=await r.json();
+            return r.status===200&&(!required||r.headers.get(header)==='1')&&data.status==='ready'&&
+             data.archiveSHA256==='8d3851affd72fb44b4d663920196e00ec317c8e45d36fc16c6ad6b0ce965226c'&&data.requiredProvisionsVerified===7;
+           });
+          }
+          async function callback(){
+           let availability,legacyRedirectRejected;
+           const checkHeader='X-KT134-Round-Check';
+           const result=await probe('roundCallback',()=>{
+            availability='network';legacyRedirectRejected=undefined;
+            return fetch(origin+'/kt134/normative-bridge-check',{...options(),method:'GET',headers:{[checkHeader]:'1'}});
+           },async r=>{
+            const code=r.headers.get(checkHeader);
+            const legacy=r.headers.get('X-KT134-Legacy-Redirect-Rejected');
+            availability=code===null?'missing':/^(?:ok|failed|[0-9]{3})$/.test(code)?code:'unexpected';
+            if(legacy==='1'||legacy==='0')legacyRedirectRejected=Number(legacy);
+            const j=await r.json();
+            return r.status===200&&availability==='ok'&&j.ready===true&&j.caseDataRead===false;
+           });
+           notice('Round callback',{status:result.status,ok:result.ok,availability,legacyRedirectRejected});
+           return result;
+          }
+          async function probes(recovery=false){
+           const expected=recovery?modules.portal.baseline:modules.portal.staged;
+           const moduleHash=s=>{const parts=s.match(/<script type="module">[\s\S]*?<\/script>/g);return parts?.length===1?sha(parts[0]):null;};
+           const ui=(name,path,suffix)=>probe(name,()=>fetch(origin+path,options()),async r=>{
+            const mod=expected.modules.find(m=>m.name.endsWith('-'+suffix));
+            const original=Buffer.from(mod.content_base64,'base64').toString('utf8');
+            const body=await r.text();
+            return r.status===200&&/no-store/i.test(r.headers.get('cache-control'))&&
+             (sha(body)===sha(original)||!!moduleHash(original)&&moduleHash(body)===moduleHash(original));
+           });
+           const post=(path,input)=>fetch(origin+path,{...options(),method:'POST',
+            headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(input)});
+           const checks=[
+            protocol(true),
+            ui('cinematic','/kt134/final-test?preview=cinematic','KT134_CINEMATIC_AUTOMATIC_PREVIEW.html'),
+            ui('automatic','/kt134/final-test','KT134_PROTECTED_INTEGRATION_UI.html'),
+            probe('session',()=>post('/kt134/automatic/draft-events',{caseId:'not-a-case'}),async r=>
+             r.status===401&&(await r.json()).error==='KT125_LOGIN_REQUIRED'),
+            probe('binding',()=>fetch(origin+'/kt134/automatic-health',options()),async r=>{
+             const j=await r.json();
+             return r.status===200&&j.ready===true&&j.nativeKt125Service===true&&j.egServerSecretConfigured===true&&j.expertFinalApprovalAutomatic===false;
+            }),
+            probe('journal',()=>fetch(origin+'/kt134/health',options()),async r=>{
+             const j=await r.json();return r.status===200&&j.ready===true&&j.bindings?.BUCKET===true&&j.bindings?.DB===true;
+            })
+           ];
+           checks.push(probe('roundAcl',()=>post('/kt134/internal/original-evidence/round',{}),r=>r.status===403));
+           if(!recovery)checks.push(callback());
+           return Promise.all(checks);
+          }
+          function report(){
+           return Object.fromEntries(ranks.map(role=>[role,{...live[role],percent:100,sha256:details(role).sha256}]));
+          }
+          try{
+           check(env.GITHUB_ACTIONS==='true'&&env.GITHUB_REPOSITORY==='emilgergov/TPU-Plovdiv-WOW-2.0'&&
+            env.GITHUB_ACTOR==='emilgergov'&&env.CF_TOKEN&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_SHA===env.GITHUB_WORKFLOW_SHA&&
+            env.GITHUB_REF==='refs/heads/'+ctl.ref&&env.GITHUB_EVENT_NAME==='workflow_dispatch');
+           check(/^[0-9a-f]{40}$/.test(ctl.candidate)&&ctl.dependencies.length===3);
+           check(ctl.selected.length>=1&&same(ctl.selected,ranks.filter(selected)));
+           for(const role of ranks){
+            const s=details(role),currentVersion=selected(role)?s.baseVersion:s.version;
+            check(same([s.worker,currentVersion,s.deployment,s.modules,s.inherited],fixed[role]));
+            check(uuid.test(s.version)&&/^[a-f0-9]{64}$/.test(s.sha256));
+            if(selected(role)){
+             check(s.version!==s.baseVersion&&s.candidate===ctl.candidate&&s.traffic===0&&s.live===100&&!ctl.roles[role].live);
+            }else check(!ctl.roles[role].staged&&!ctl.roles[role].modules);
+            prior[role]={id:s.deployment,version:currentVersion};live[role]=prior[role];
+           }
+           check(new Set([...ranks.map(r=>prior[r].version),...ctl.selected.map(r=>details(r).version)]).size===2+ctl.selected.length);
+           phase='dependencies';
+           await guard();
+           phase='prior and staged digests';
+           for(const role of ranks)await verify(role);
+           notice('Recovery',{candidate:ctl.candidate,prior,selected:ctl.selected});
+           if(selected('automatic')){phase='activate automatic';await change('automatic');}
+           phase='round protocol';
+           const response=await protocol(true);
+           notice('Protocol',response);
+           check(response.ok);
+           if(selected('portal')){phase='activate portal';await change('portal');}
+           phase='acceptance';
+           const results=await probes();
+           notice('Hotfix checks',results);
+           check(results.every(r=>r.ok));
+           phase='confirm';
+           await guard();
+           notice('Verified release',{candidate:ctl.candidate,...report(),deps:ctl.dependencies.length,changed:ctl.selected});
+          }catch{
+           notice('Switch issue',{failedAt:phase,http,writes:attempts.size,uncertain:[...uncertain]});
+           process.exitCode=1;
+           if(attempts.size){
+            try{
+             for(const role of [...ranks].reverse()){
+              if(uncertain.has(role))throw Error('uncertain');
+              if(confirmed.has(role))await change(role,true);
+             }
+             for(const role of ranks)check(live[role].version===prior[role].version&&same(await current(role),live[role]));
+             notice('Rollback',{candidate:ctl.candidate,automatic:live.automatic,portal:live.portal,percent:100});
+             const checks=await probes(true);
+             notice('Restored checks',checks);
+            }catch{
+             notice('Recovery status',{confirmed:false,pending:[...confirmed],uncertain:[...uncertain],lastConfirmed:live});
+            }
+           }
+          }
+          END_FILE
+          node "$RUNNER_TEMP/activate.mjs" 2>/dev/null
