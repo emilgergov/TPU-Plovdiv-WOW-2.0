@@ -1,0 +1,256 @@
+name: KT134 post-activation encrypted recovery checkpoint
+'on':
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Reviewed immutable diagnostic commit (full SHA)
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency: wow-public-worker-rollout
+jobs:
+  inspect:
+    if: >-
+      github.repository == 'emilgergov/TPU-Plovdiv-WOW-2.0' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/kt134-339c0bd9-checkpoint01' &&
+      github.actor == github.repository_owner && github.run_attempt == '1' &&
+      github.sha == inputs.expected_sha &&
+      github.workflow_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Verify the reviewed commit and the recovery recipient
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$GITHUB_SHA" && "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" ]]
+          [[ "$GITHUB_ACTOR" == "$GITHUB_REPOSITORY_OWNER" && "$GITHUB_REF" == refs/heads/kt134-339c0bd9-checkpoint01 ]]
+          export GNUPGHOME="$RUNNER_TEMP/kt134-pubring"
+          mkdir -m 700 "$GNUPGHOME" "$RUNNER_TEMP/kt134-private"
+          gpg --no-options --batch --quiet --import 2>/dev/null <<'END_KEY'
+          -----BEGIN PGP PUBLIC KEY BLOCK-----
+          
+          mQGNBGsWzVYBDAC8tc8s6xbZw7ev/b3NIAbUyzNv7sNCxY85M6SlW/k+Zab2B5zA
+          /tJHKEUoid2KfX4ErVUj2CVipAUgD+L5MbB0jltxpPami7jLrkohyRgvjatFckFX
+          eGqo+kQB9jvYJpRlUaTQNlrDwNCrzPQyZICu1A54jzq1ia6aZP32I6CiL2fbEeHq
+          5D3RLV0Gn9lbXQ0o1LU04svD/S+nHTUeJenR/NQX/kx3a63lCuZLgiaY3nf6v0ar
+          kI1+Ha5z/kTHKndKWOx+avUvr9lLuziT+Vjjp4sPGAWpuvioF4I7OOivpOfr2iIr
+          VX50PsSiDJCK/j9vvsk7W7jbJzd46aZYfmbi64x+HSYBdBPvnEO2XIpdIv47RlmQ
+          K5TyUIKKbjI4ygXPQVrMa9BO8+znW3BYHYUQgetIIn5EcyVKS/1cgYWI1FqVaWxn
+          D7johjrP80DLKtvEJHmOvLwt8fQMO48qzK8XxDh6/N1Mq+JO4r3OHYtfF96AW5AA
+          hc/s3YG2SUP5xIkAEQEAAbQbS1QxMzQgY2hlY2twb2ludCAyMDI2LTEyLTA3iQHO
+          BBMBCgA4FiEEpBciZZZ0SZjuqanSy3HZfe5257sFAmsWzVYCGw0FCwkIBwIGFQoJ
+          CAsCBBYCAwECHgECF4AACgkQy3HZfe5257vm2Qv6A69ADiTA0/izPfBUDxuOmXo4
+          78rkLOgYHZnpa6/jna9m81fDR54xlVjLrEynZijgDwjeUht7poqIRTnBM1K3MrqA
+          eefXTJKEJBTqWxZD6jLpIculq0z5K96j/QelGjZly0aCntmfOyJbEO4cSTrgPboH
+          LCHyxx8CW5qcGxRWtdOssHouXceXPQ8wtUrnFSOYK/JwVo+IeIZ8C/GGiH4BCgep
+          fx12PogMHOoU62tc+em4k+n/3bEZShe6MR22DOF3Iqted84Yqm9U1u8QVdLVip0s
+          qMXzmNRB6zJyoSCo7979vfA+7mC6Yl4Vt7ygRJDWkPAS/rzWOuNVaTbrTNJIHUsO
+          4aemdl541BRAnMxCg7aqMyDn4uDf/SsayHeeGU8yqC+wnycAljg0BZfYhko9tT+S
+          6pBupCoFMg9emjxl8lzH4Tfwfz/x5rcnsobQek72x1S/sZ+d+/cO+1UcbKNE/Wfa
+          qCcT+9XSaRZKpyYBtBXSiWC7wNEZ+l6jk0+FD4WG
+          =eY6a
+          -----END PGP PUBLIC KEY BLOCK-----
+          END_KEY
+          fpr=$(gpg --no-options --batch --with-colons --list-keys 2>/dev/null | awk -F: '$1=="fpr"{print $10;exit}')
+          [[ "$fpr" == A417226596744998EEA9A9D2CB71D97DEE76E7BB ]]
+      - name: Read Worker configuration and version modules privately
+        id: snapshot
+        shell: bash
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$CF_TOKEN" || { echo "::error::Cloudflare credential unavailable"; exit 1; }
+          node --input-type=module > /dev/null 2>&1 <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {writeFile} from 'node:fs/promises';
+          const base = 'https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/';
+          const author = 'tpu-plovdiv-ai-author-v27', native = 'tpu-plovdiv-kt125-local-auth';
+          const workers = [author, 'tpu-plovdiv-kt134-eg-test', native, 'kt133-'+native,
+            'tpu-plovdiv-kt134-test', 'kt131-'+native, 'kt132-'+native];
+          const target = {KT131_NATIVE_VERSION:native, KT131_AUTHOR_VERSION:author};
+          const root = process.env.RUNNER_TEMP + '/kt134-private/';
+          const sha256 = value => createHash('sha256').update(value).digest('hex');
+          const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+          const errors = [], pins = [], seen = new Set(), files = {};
+          const started = new Date().toISOString();
+          async function save(file, value) {
+            assert.match(file, /^[a-zA-Z0-9_-]+\.json$/);
+            const bytes = JSON.stringify(value);
+            await writeFile(root+file, bytes, {flag:'wx',mode:0o600});
+            files[file] = sha256(bytes);
+          }
+          async function api(path, required=true) {
+            let status = 0;
+            try {
+              const res = await fetch(base+path,{method:'GET', redirect:'error', signal:AbortSignal.timeout(60000),
+                headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
+              status = res.status;
+              const data = await res.json();
+              if (res.ok && data.success && data.result != null) return data.result;
+            } catch {}
+            errors.push({path, status, required});
+            return null;
+          }
+          async function current(name) {
+            const result = await api('scripts/'+name+'/deployments');
+            const dep = result?.deployments?.[0];
+            if (!dep || !uuid.test(dep.id) || !Array.isArray(dep.versions) ||
+                !dep.versions.length || !dep.versions.every(v => uuid.test(v.version_id) &&
+                  Number.isFinite(v.percentage) && v.percentage>=0 && v.percentage<=100) ||
+                Math.abs(dep.versions.reduce((s,v)=>s+v.percentage,0)-100)>0.000001) {
+              errors.push({name,issue:'unverified deployment',required:true});
+              return null;
+            }
+            return dep;
+          }
+          function inspectBindings(name,version_id,bindings) {
+            for (const binding of bindings ?? []) {
+              if (!Object.hasOwn(target,binding.name)) continue;
+              const version = binding.text;
+              if (!uuid.test(version)) {
+                errors.push({name,version_id,issue:'invalid pin',required:true});
+                continue;
+              }
+              pins.push({from:name,version_id,binding:binding.name,to:target[binding.name],version});
+            }
+          }
+          async function readVersion(name,id) {
+            assert.ok(workers.includes(name) && uuid.test(id));
+            if (seen.has(name+'-'+id)) return;
+            seen.add(name+'-'+id);
+            const metadata = await api('scripts/'+name+'/versions/'+id);
+            if (metadata?.id === id) {
+              await save(name+'-'+id+'-metadata.json',metadata);
+              inspectBindings(name,id,metadata.resources?.bindings);
+            } else errors.push({name,id,issue:'version metadata unverified',required:true});
+            const data = await api('workers/'+name+'/versions/'+id+'?include=modules');
+            if (!data || (data.id && data.id!==id) || !data.modules?.length ||
+                !data.modules.every(m=>m.name && typeof m.content_base64==='string')) {
+              errors.push({name,id,issue:'module set unverified',required:true});
+              return [];
+            }
+            await save(name+'-'+id+'.json',data);
+            return data.modules.map(m=>({module:m.name,sha256:sha256(Buffer.from(m.content_base64,'base64'))}));
+          }
+          const snapshot = [];
+          const before = await Promise.all(workers.map(current));
+          for (const [index,name] of workers.entries()) {
+            const deployment = before[index];
+            if (!deployment) continue;
+            const settings = await api('scripts/'+name+'/settings');
+            const subdomain = await api('scripts/'+name+'/subdomain',false);
+            if (settings) {
+              await save(name+'-settings.json',settings);
+              inspectBindings(name,null,settings.bindings);
+            }
+            await save(name+'-deployment.json',deployment);
+            const versions = [];
+            for (const {version_id,percentage} of deployment.versions) {
+              const hashes = await readVersion(name,version_id);
+              versions.push({version_id,percentage,method:'version',hashes});
+            }
+            snapshot.push({name,deployment:deployment.id,subdomain,versions});
+          }
+          // Include referenced zero-traffic versions even if they are absent from the latest deployment.
+          for (const pin of pins) await readVersion(pin.to,pin.version);
+          const namespace = await api('subdomain',false);
+          const after = await Promise.all(workers.map(current));
+          const unchanged = before.every((d,i)=>d && after[i] && d.id===after[i].id &&
+            JSON.stringify(d.versions)===JSON.stringify(after[i].versions));
+          if (!unchanged) errors.push({issue:'deployments unstable or unavailable',required:true});
+          const manifest = {started,captured:new Date().toISOString(),diagnosticSha:process.env.GITHUB_SHA,
+            run:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT,workers:snapshot,
+            namespace,pins,errors,files,unchanged,complete:!errors.some(e=>e.required)};
+          await save('manifest.json',manifest);
+          JS
+      - name: Encrypt the full snapshot for the existing recovery key
+        if: always() && steps.snapshot.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export GNUPGHOME="$RUNNER_TEMP/kt134-pubring"
+          test -s "$RUNNER_TEMP/kt134-private/manifest.json"
+          tar --directory="$RUNNER_TEMP/kt134-private" --create --gzip --file=- . |
+            gpg --no-options --batch --quiet --trust-model always --encrypt \
+              --recipient A417226596744998EEA9A9D2CB71D97DEE76E7BB \
+              --output "$RUNNER_TEMP/kt134-workers.tar.gz.gpg"
+          test -s "$RUNNER_TEMP/kt134-workers.tar.gz.gpg"
+      - name: Retain only the encrypted artifact
+        if: always() && steps.snapshot.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kt134-encrypted-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/kt134-workers.tar.gz.gpg
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+      - name: Confirm the active allocations, deployed bytes and all three routed author versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module 2>/dev/null <<'JS'
+          import fs from 'node:fs';
+          import {createHash} from 'node:crypto';
+          import {isDeepStrictEqual as same} from 'node:util';
+          const base=process.env.RUNNER_TEMP+'/kt134-private/';
+          const read=f=>JSON.parse(fs.readFileSync(base+f));
+          const data=read('manifest.json');
+          const proof={"workers":[{"role":"automatic","worker":"tpu-plovdiv-kt134-eg-test","deployment":"bc4e5786-fff4-4a8a-9917-bd17366dfc67","alloc":[{"version_id":"61d4f64c-bbbd-4fb5-9f48-1e6966b0f2e0","percentage":100,"modules":[{"module":"worker.js","sha256":"409e097a80b057ed1959a01bc778f4fa837133a666df9cbcb6f9a6a9f7494d32"}]}]},{"role":"author","worker":"tpu-plovdiv-ai-author-v27","deployment":"d682e54d-d36b-42ad-bfb8-b24304430eb8","alloc":[{"version_id":"31de45cc-4b8a-4505-9716-87bb7fa621f2","percentage":100,"modules":[{"module":"worker.js","sha256":"9f06971181396b5b300fadd4b0f829d60cfcffb56b72c8579fb440148af05572"}]},{"version_id":"9afaee9b-7192-4002-990f-1d0e0dcd4e04","percentage":0,"modules":[{"module":"kt134-stage-core.mjs","sha256":"409e097a80b057ed1959a01bc778f4fa837133a666df9cbcb6f9a6a9f7494d32"},{"module":"worker.mjs","sha256":"066b354dc7e1083d614cbb7e01ea3cf12cc3ea1b15190a8954c0ac06fb338256"}]}]},{"role":"native","worker":"tpu-plovdiv-kt125-local-auth","deployment":"9b7b1921-0344-41b2-81bc-0679ccd12f0c","alloc":[{"version_id":"490ec7d0-71c8-432d-9b95-84dfd44d629b","percentage":100,"modules":[{"module":"worker.mjs","sha256":"068f0b1068bd85d91a9e5d9f4c1b9c61746dc09f6e2f75fc64968151cc037ed1"}]},{"version_id":"8e0b0057-46f5-4098-92e5-ca2fab739147","percentage":0,"modules":[{"module":"worker.mjs","sha256":"41b50199b26d3ac451a9421a24a5d49d4defcd4e0bfd8fbc05f5ef7293ce0ddf"}]}]},{"role":"facade","worker":"kt133-tpu-plovdiv-kt125-local-auth","deployment":"68d86198-531d-4e3b-a165-349a7532dc52","alloc":[{"version_id":"d189e325-0564-44f4-80ce-2077ef4f70d2","percentage":100,"modules":[{"module":"gateway.mjs","sha256":"0a99db1079e0b9ad97b24101bcce54535ec63ef654f208ec333201cfd3e55542"}]}]},{"role":"portal","worker":"tpu-plovdiv-kt134-test","deployment":"af945692-182e-4fd8-bc37-0f6fdbb9db75","alloc":[{"version_id":"ef85c81b-1e90-4b9f-9940-73dfca155e3a","percentage":100,"modules":[{"module":"28f511c4b8f19b22dd8175392a24ab21dbf2a9b7-KT134_AUTO_VISUAL_DEMO.html","sha256":"f168d35a7e09be69a47adbc9e249c8613f4b9a10820f2ed7c12d2f2c75da8487"},{"module":"3d9a892f95e9a3ebd0e62b6540ae3b1b55abe1ea-KT134_PROTECTED_INTEGRATION_UI.html","sha256":"3d9a892f95e9a3ebd0e62b6540ae3b1b55abe1ea21c2dfffe4cd4df1b667f3a0"},{"module":"6e2b9475f6eba9c89418802b2adc2233867d4666-KT134_EMBEDDED_DASHBOARD.html","sha256":"9103ef3e13d828fca55f29c8c4d19ae7431b47282c2c3d8422c984caeabfa328"},{"module":"8388b03bef223bce91845adfdbcfdba16b8b3b0d-KT134_CINEMATIC_DASHBOARD_PREVIEW.html","sha256":"c64bf2ef6e78bad8903295146bdf47c2b70ac9cd4a6d6aab91337af22558be38"},{"module":"a9add6473d4f5c0fa45f98f64aabdcbcdbd6cce9-KT134_CINEMATIC_PORTAL_PREVIEW.html","sha256":"d61d726c680d1a6958c2f70ac715e7cc65c240d83fc90045eea19739d5098ad4"},{"module":"c9916a383270b99525eae70e10dbdaa8bd3bb487-KT134_CINEMATIC_AUTOMATIC_PREVIEW.html","sha256":"c9916a383270b99525eae70e10dbdaa8bd3bb48770dbfa983e286245efc67ee5"},{"module":"df364b7453dcc9e8a5df4664c7c8651515d5ec1e-KT134_TEST_PROEKT_OTGOVOR_VAZRAZHENIE.docx","sha256":"9313a3441560472938e98137464b4dd83ec5087d837da421a3d3d70f3fb2e8a9"},{"module":"kt134-kt125-bridge-staging-worker.js","sha256":"166ce6b4a9c46b80d27dad65b052ec0a91df7118d0e32be14a7e86c2ce69fec0"}]}]}],"direct":[{"worker":"kt131-tpu-plovdiv-kt125-local-auth","version_id":"8b165a19-47a9-4c3b-8c51-dcc01c1862b7","percentage":100,"service":"tpu-plovdiv-kt125-local-auth","KT131_NATIVE_VERSION":"df8d26a1-b71c-4e07-809e-67c07d912e33","author":"9d8164e2-44b9-4f05-85f1-d774964e1cd7"},{"worker":"kt132-tpu-plovdiv-kt125-local-auth","version_id":"eb493fb0-76e3-4050-85cc-016e88fe327d","percentage":100,"service":"tpu-plovdiv-kt125-local-auth","KT131_NATIVE_VERSION":"1e6cbc3a-8b96-469c-b587-7f1b4b9f331f","author":"d541c6d2-2038-4c74-bbc0-e19f36ebcfcc"},{"worker":"kt133-tpu-plovdiv-kt125-local-auth","version_id":"d189e325-0564-44f4-80ce-2077ef4f70d2","percentage":100,"service":"tpu-plovdiv-kt125-local-auth","KT131_NATIVE_VERSION":"8e0b0057-46f5-4098-92e5-ca2fab739147","author":"9afaee9b-7192-4002-990f-1d0e0dcd4e04"}],"candidate":"339c0bd90678d575fdffb743585221951423d559"};
+          const byName=(a,b)=>a.module.localeCompare(b.module);
+          const result={capture:data.captured,consistent:data.unchanged,complete:data.complete,workers:[],chains:[],errors:[],manifestSha256:createHash('sha256').update(fs.readFileSync(base+'manifest.json')).digest('hex')};
+          function test(ok,code){if(!ok)result.errors.push(code)}
+          const version=(w,id)=>read(w+'-'+id+'.json');
+          const binding=(s,k)=>s.bindings?.find(b=>b.name===k);
+          const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+          test(data.complete&&data.unchanged&&data.workers.length===7,'incomplete');
+          for(const row of proof.workers){
+           const w=data.workers.find(a=>a.name===row.worker);
+           try{
+            test(w.deployment===row.deployment&&w.versions.length===row.alloc.length,'allocation-'+row.role);
+            let count=0;
+            for(const slot of row.alloc){
+             const v=w.versions.find(v=>v.version_id===slot.version_id&&v.percentage===slot.percentage);
+             test(!!v,'mismatch-'+row.role);
+             if(slot.modules){
+              test(same(v.hashes.slice().sort(byName),slot.modules.slice().sort(byName)),'modules-'+row.role);
+              count+=v.hashes.length;
+             }
+             const mod=version(w.name,slot.version_id);
+             test(mod.id===slot.version_id,'version-'+row.role);
+             const meta=read(w.name+'-'+slot.version_id+'-metadata.json');
+             test(meta.id===mod.id,'meta-'+row.role);
+            }
+            result.workers.push({role:row.role,modules:count,versions:w.versions.length});
+           }catch{test(false,'missing-'+row.role)}
+          }
+          for(const [i,d] of proof.direct.entries()){
+           try{
+            const w=data.workers.find(w=>w.name===d.worker);
+            test(w.versions.length===1&&w.versions[0].version_id===d.version_id&&w.versions[0].percentage===100,'front-'+i);
+            const a=version(d.worker,d.version_id);
+            const checkLink=(from,v,k,service,target,slot)=>{
+              const meta=read(from+'-'+v.id+'-metadata.json');
+              test(binding(v,k)?.service===service&&binding(v,slot)?.text===target&&binding(meta.resources,slot)?.text===target,'binding-'+i+'-'+slot);
+            };
+            checkLink(d.worker,a,'KT131_NATIVE',d.service,d.KT131_NATIVE_VERSION,'KT131_NATIVE_VERSION');
+            const n=version(d.service,d.KT131_NATIVE_VERSION);
+            checkLink(d.service,n,'KT128_AUTHOR','tpu-plovdiv-ai-author-v27',d.author,'KT131_AUTHOR_VERSION');
+            const author=version('tpu-plovdiv-ai-author-v27',d.author);
+            test(author.id===d.author&&author.modules?.length>0,'author-'+i);
+            result.chains.push({peer:131+i,version:d.version_id,native:d.KT131_NATIVE_VERSION,author:d.author});
+           }catch{test(false,'chain-'+i)}
+          }
+          result.ok=result.errors.length===0;
+          console.log('::notice title=KT134 Final snapshot::'+JSON.stringify(result));
+          if(!result.ok)process.exitCode=1;
+          JS
