@@ -1,0 +1,172 @@
+name: KT134 automatic draft interruption - read only
+'on':
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Reviewed immutable diagnostic commit (full SHA)
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency: wow-public-worker-rollout
+jobs:
+  inspect:
+    if: >-
+      github.repository == 'emilgergov/TPU-Plovdiv-WOW-2.0' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/kt134-339c0bd9-e5read02' &&
+      github.actor == github.repository_owner && github.run_attempt == '1' &&
+      github.sha == inputs.expected_sha &&
+      github.workflow_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Prepare single-use transport recipient
+        id: transport
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node --input-type=module <<'JS'
+          import {generateKeyPairSync} from 'node:crypto';
+          import {writeFileSync,appendFileSync} from 'node:fs';
+          const {privateKey,publicKey}=generateKeyPairSync('x25519');
+          writeFileSync(process.env.RUNNER_TEMP+'/transfer.pk8',privateKey.export({format:'der',type:'pkcs8'}),{mode:0o600,flag:'wx'});
+          writeFileSync(process.env.RUNNER_TEMP+'/transfer.txt','KT134 '+process.env.GITHUB_RUN_ID);
+          appendFileSync(process.env.GITHUB_OUTPUT,'recipient='+publicKey.export({type:'spki',format:'der'}).toString('base64url')+'\n');
+          JS
+      - name: Advertise public transport recipient for this run
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kt134-transport-${{ steps.transport.outputs.recipient }}
+          path: ${{ runner.temp }}/transfer.txt
+          retention-days: 1
+      - name: Read ephemeral encrypted incident selector
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          node --input-type=module 2>/dev/null <<'JS'
+          import {createPrivateKey,createPublicKey,diffieHellman,hkdfSync,createDecipheriv,createHash} from 'node:crypto';
+          import {readFileSync,unlinkSync,writeFileSync,mkdirSync} from 'node:fs';
+          import {gunzipSync} from 'node:zlib';
+          import assert from 'node:assert/strict';
+          const {GITHUB_RUN_ID:run,GITHUB_SHA:commit,GITHUB_REPOSITORY:repo,RUNNER_TEMP:t}=process.env;
+          const aad=Buffer.from('kt134/'+commit+'/'+run);
+          const secret=createPrivateKey({key:readFileSync(t+'/transfer.pk8'),format:'der',type:'pkcs8'});
+          unlinkSync(t+'/transfer.pk8');
+          const base='https://api.github.com/repos/'+repo+'/git/';
+          async function api(path,wait=false){
+           const r=await fetch(base+path,{headers:{Authorization:'Bearer '+process.env.GH_TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+           if(wait&&r.status===404){await r.body?.cancel();return null}
+           assert.ok(r.ok);
+           return r.json();
+          }
+          let ref;
+          const until=Date.now()+600000;
+          do{
+           ref=await api('ref/heads/kt134-339c0bd9-sealed-'+run,true);
+           if(!ref)await new Promise(r=>setTimeout(r,7000));
+          }while(!ref&&Date.now()<until);
+          const link=await api('commits/'+ref.object.sha);
+          assert.equal(link.parents.length,0);
+          const tree=await api('trees/'+link.tree.sha);
+          assert.ok(!tree.truncated&&tree.tree.length);
+          const chunks=[];
+          for(const e of tree.tree){
+           assert.equal(e.type,'blob');assert.equal(e.path,String(chunks.length).padStart(4,'0')+'.bin');
+           const data=await api('blobs/'+e.sha);
+           const bytes=Buffer.from(data.content,'base64');
+           assert.equal(createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),e.sha);
+           chunks.push(bytes);
+          }
+          const box=Buffer.concat(chunks);
+          const peer=createPublicKey({key:box.subarray(0,44),format:'der',type:'spki'});
+          const session=diffieHellman({publicKey:peer,privateKey:secret});
+          const key=hkdfSync('sha256',session,Buffer.alloc(32),aad,32);
+          const decipher=createDecipheriv('aes-256-gcm',key,box.subarray(44,56));
+          decipher.setAAD(aad);decipher.setAuthTag(box.subarray(-16));
+          const data=Buffer.concat([decipher.update(box.subarray(56,-16)),decipher.final()]);
+          const received=JSON.parse(gunzipSync(data));
+
+          assert.match(received.number,/^EG-[0-9]{4}-[0-9]{6}$/);
+          writeFileSync(t+'/selector',received.number,{mode:0o600,flag:'wx'});
+          JS
+      - name: Read sanitized incident metrics and checkpoint counts
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node --input-type=module 2>/dev/null <<'JS'
+          import {readFileSync,unlinkSync} from 'node:fs';
+          const path=process.env.RUNNER_TEMP+'/selector', number=readFileSync(path,'utf8'); unlinkSync(path);
+          const account='90df5489417e4b53179a852c446aeed1',base='https://api.cloudflare.com/client/v4/',root=base+'accounts/'+account;
+          const headers={Authorization:'Bearer '+process.env.CF_TOKEN,'Content-Type':'application/json'}, services=['tpu-plovdiv-kt134-test','tpu-plovdiv-kt134-eg-test','tpu-plovdiv-kt125-local-auth'];
+          const since='2026-12-12T21:43:23Z',until='2026-12-12T21:55:35Z';
+          const call=(url,body)=>fetch(url,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(25000)});
+          const output=(id,obj)=>console.log('::notice title=KT134 '+id+'::'+JSON.stringify(obj));
+          const date=x=>x&&Number.isFinite(new Date(x).getTime())?new Date(x).toISOString():undefined;
+          import {createHash} from 'node:crypto';
+          const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+          async function storage(){
+           const o={};
+           try{
+            const bindings=await Promise.all(services.map(async (name,k)=>{const r=await call(root+'/workers/scripts/'+name+'/settings');const j=await r.json();o['obs'+k]=!!j.result?.observability?.enabled;return j.result.bindings}));
+            const bucket=bindings[0].find(x=>x.name==='BUCKET')?.bucket_name,db=bindings[2].find(x=>x.name==='KT125_DB')?.id;
+            o.egStorage=bindings[1].filter(x=>['r2_bucket','kv_namespace','d1'].includes(x.type)).map(x=>x.type);
+            async function sql(statement,params){
+             const r=await call(root+'/d1/database/'+db+'/query',{sql:statement,params});o.d1=r.status;const j=await r.json();return j.result?.[0]?.results||[];
+            }
+            const rec=await sql('SELECT case_id,revision FROM kt126_registry WHERE internal_number=?',[number]);
+            o.unique=rec.length===1;
+            if(!o.unique)return;
+            const {case_id:id,revision:rev}=rec[0];
+            const target=root+'/r2/buckets/'+encodeURIComponent(bucket)+'/objects';
+            async function get(key){
+             const r=await call(target+'/'+key);
+             if(r.status===404)return;
+             if(!r.ok)throw Error();
+             return {time:date(r.headers.get('last-modified')),data:await r.json()};
+            }
+            async function list(prefix){
+             const r=await call(target+'?prefix='+encodeURIComponent(prefix)+'&limit=1000');
+             const j=await r.json();return (Array.isArray(j.result)?j.result:j.result?.objects||[]).filter(v=>v.key.startsWith(prefix));
+            }
+            const prefix='kt134/stage-review/v2/'+id+'/';
+            const files=await list(prefix);
+            const scopes=files.filter(f=>f.key.endsWith('/scope'));
+            if(scopes.length!==1)throw Error();
+            const pre=scopes[0].key.slice(0,-5);
+            const a=hash([pre,'/stage4-proposal']),b=hash([pre,'/stage5-document']);
+            const {data:stage4}=await get(pre+'receipts/'+a);
+            const {data:claim,time}=await get(pre+'claims/'+b);
+            const one=stage4.receipt.response;
+            if(stage4.id!==a||stage4.hash!==hash([a,stage4.receipt])||one.caseId!==id||Number(one.evidenceRevision)!==rev||
+              one.reviewerIntermediate?.reviewedText!==one.draft||!one.reviewerIntermediateProof||
+              claim.state!=='unknown'||claim.id!==b||claim.row||await get(pre+'receipts/'+b))throw Error();
+            const decision=one.reviewerIntermediate;
+            const exact=decision.verifiedLegalExcerpts.map((v,i)=>{
+             const {excerptOnly,legalExcerpt,...ref}=JSON.parse(v);
+             if(excerptOnly!==false||!legalExcerpt||hash(ref)!==hash(decision.verifiedLegalReferences[i]))throw Error();
+             return {...ref,fullLegalText:legalExcerpt};
+            });
+            const n=Buffer.byteLength(JSON.stringify({sourceTexts:[],documentRecords:exact}));
+            o.exactProof=decision.verifiedLegalReferences.length===exact.length;
+            o.recordCount=exact.length;
+            o.bytes=n;
+            o.logicalLowerBound=2*Math.ceil(Buffer.byteLength(JSON.stringify(exact.map(x=>x.fullLegalText)))/16384);
+            o.mergeReceipts=(await list('kt134/merge-review/v2/'+id+'/'+rev+'/receipts/')).length;
+            o.existingStage5Result=!!claim.row;
+            o.unknownAt=time;
+            o.claimFingerprint=hash([b,claim.nonce,stage4.hash]);
+            o.fingerprint=hash([pre,stage4.hash,claim.nonce]);
+            o.referenceNumbersComplete=!!one.archiveEvidenceVerified&&one.evidenceReceipt?.archiveArticleTextsReceived===exact.length;
+            o.stage4Verified=one.projectOnly===true&&one.reviewed===true;
+           }finally{output('RecoveryProof',o)}
+          }
+          await storage().catch(()=>output('ReadError',{part:'evidence'}));
+          JS
