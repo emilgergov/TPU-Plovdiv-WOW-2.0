@@ -1,0 +1,236 @@
+name: KT134 automatic draft interruption - read only
+'on':
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Reviewed immutable diagnostic commit (full SHA)
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency: wow-public-worker-rollout
+jobs:
+  inspect:
+    if: >-
+      github.repository == 'emilgergov/TPU-Plovdiv-WOW-2.0' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/kt134-339c0bd9-e5bread01' &&
+      github.actor == github.repository_owner && github.run_attempt == '1' &&
+      github.sha == inputs.expected_sha &&
+      github.workflow_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Prepare single-use transport recipient
+        id: transport
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node --input-type=module <<'JS'
+          import {generateKeyPairSync} from 'node:crypto';
+          import {writeFileSync,appendFileSync} from 'node:fs';
+          const {privateKey,publicKey}=generateKeyPairSync('x25519');
+          writeFileSync(process.env.RUNNER_TEMP+'/transfer.pk8',privateKey.export({format:'der',type:'pkcs8'}),{mode:0o600,flag:'wx'});
+          writeFileSync(process.env.RUNNER_TEMP+'/transfer.txt','KT134 '+process.env.GITHUB_RUN_ID);
+          appendFileSync(process.env.GITHUB_OUTPUT,'recipient='+publicKey.export({type:'spki',format:'der'}).toString('base64url')+'\n');
+          JS
+      - name: Advertise public transport recipient for this run
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kt134-transport-${{ steps.transport.outputs.recipient }}
+          path: ${{ runner.temp }}/transfer.txt
+          retention-days: 1
+      - name: Read ephemeral encrypted incident selector
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          node --input-type=module 2>/dev/null <<'JS'
+          import {createPrivateKey,createPublicKey,diffieHellman,hkdfSync,createDecipheriv,createHash} from 'node:crypto';
+          import {readFileSync,unlinkSync,writeFileSync,mkdirSync} from 'node:fs';
+          import {gunzipSync} from 'node:zlib';
+          import assert from 'node:assert/strict';
+          const {GITHUB_RUN_ID:run,GITHUB_SHA:commit,GITHUB_REPOSITORY:repo,RUNNER_TEMP:t}=process.env;
+          const aad=Buffer.from('kt134/'+commit+'/'+run);
+          const secret=createPrivateKey({key:readFileSync(t+'/transfer.pk8'),format:'der',type:'pkcs8'});
+          unlinkSync(t+'/transfer.pk8');
+          const base='https://api.github.com/repos/'+repo+'/git/';
+          async function api(path,wait=false){
+           const r=await fetch(base+path,{headers:{Authorization:'Bearer '+process.env.GH_TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+           if(wait&&r.status===404){await r.body?.cancel();return null}
+           assert.ok(r.ok);
+           return r.json();
+          }
+          let ref;
+          const until=Date.now()+600000;
+          do{
+           ref=await api('ref/heads/kt134-339c0bd9-sealed-'+run,true);
+           if(!ref)await new Promise(r=>setTimeout(r,7000));
+          }while(!ref&&Date.now()<until);
+          const link=await api('commits/'+ref.object.sha);
+          assert.equal(link.parents.length,0);
+          const tree=await api('trees/'+link.tree.sha);
+          assert.ok(!tree.truncated&&tree.tree.length);
+          const chunks=[];
+          for(const e of tree.tree){
+           assert.equal(e.type,'blob');assert.equal(e.path,String(chunks.length).padStart(4,'0')+'.bin');
+           const data=await api('blobs/'+e.sha);
+           const bytes=Buffer.from(data.content,'base64');
+           assert.equal(createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),e.sha);
+           chunks.push(bytes);
+          }
+          const box=Buffer.concat(chunks);
+          const peer=createPublicKey({key:box.subarray(0,44),format:'der',type:'spki'});
+          const session=diffieHellman({publicKey:peer,privateKey:secret});
+          const key=hkdfSync('sha256',session,Buffer.alloc(32),aad,32);
+          const decipher=createDecipheriv('aes-256-gcm',key,box.subarray(44,56));
+          decipher.setAAD(aad);decipher.setAuthTag(box.subarray(-16));
+          const data=Buffer.concat([decipher.update(box.subarray(56,-16)),decipher.final()]);
+          const received=JSON.parse(gunzipSync(data));
+
+          assert.match(received.number,/^EG-[0-9]{4}-[0-9]{6}$/);
+          writeFileSync(t+'/selector',received.number,{mode:0o600,flag:'wx'});
+          JS
+      - name: Read sanitized incident metrics and checkpoint counts
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node --input-type=module 2>/dev/null <<'JS'
+          import {readFileSync,unlinkSync} from 'node:fs';
+          const path=process.env.RUNNER_TEMP+'/selector', number=readFileSync(path,'utf8'); unlinkSync(path);
+          const account='90df5489417e4b53179a852c446aeed1',base='https://api.cloudflare.com/client/v4/',root=base+'accounts/'+account;
+          const headers={Authorization:'Bearer '+process.env.CF_TOKEN,'Content-Type':'application/json'}, services=['tpu-plovdiv-kt134-test','tpu-plovdiv-kt134-eg-test','tpu-plovdiv-kt125-local-auth'];
+          const since='2026-12-12T22:10:54Z',until=new Date().toISOString().slice(0,19)+'Z';
+          const call=(url,body)=>fetch(url,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(25000)});
+          const output=(id,obj)=>console.log('::notice title=KT134 '+id+'::'+JSON.stringify(obj));
+          const date=x=>x&&Number.isFinite(new Date(x).getTime())?new Date(x).toISOString():undefined;
+          import {createHash} from 'node:crypto';
+          const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+          async function storage(){
+           const o={};
+           try{
+            const bindings=await Promise.all(services.map(async (name,k)=>{const r=await call(root+'/workers/scripts/'+name+'/settings');const j=await r.json();o['obs'+k]=!!j.result?.observability?.enabled;return j.result.bindings}));
+            const bucket=bindings[0].find(x=>x.name==='BUCKET')?.bucket_name,db=bindings[2].find(x=>x.name==='KT125_DB')?.id;
+            o.egStorage=bindings[1].filter(x=>['r2_bucket','kv_namespace','d1'].includes(x.type)).map(x=>x.type);
+            async function sql(statement,params){
+             const r=await call(root+'/d1/database/'+db+'/query',{sql:statement,params});o.d1=r.status;const j=await r.json();return j.result?.[0]?.results||[];
+            }
+            const rec=await sql('SELECT case_id,revision FROM kt126_registry WHERE internal_number=?',[number]);
+            o.unique=rec.length===1;
+            if(!o.unique)return;
+            const {case_id:id,revision:rev}=rec[0];
+            const target=root+'/r2/buckets/'+encodeURIComponent(bucket)+'/objects';
+            async function get(key){
+             const r=await call(target+'/'+key);
+             if(r.status===404)return;
+             if(!r.ok)throw Error();
+             return {time:date(r.headers.get('last-modified')),data:await r.json()};
+            }
+            async function list(prefix){
+             const r=await call(target+'?prefix='+encodeURIComponent(prefix)+'&limit=1000');
+             const j=await r.json();return (Array.isArray(j.result)?j.result:j.result?.objects||[]).filter(v=>v.key.startsWith(prefix));
+            }
+            const prefix='kt134/stage-review/v2/'+id+'/';
+            const files=await list(prefix);
+            const scopes=files.filter(f=>f.key.endsWith('/scope'));
+            o.keys=files.length;o.scopes=scopes.length;o.operations=[];
+            for(const scope of scopes){
+             const pre=scope.key.slice(0,-5);
+             const item={start:(await get(scope.key)).time};
+             o.operations.push(item);
+             for(const stage of [4,5]){
+              const op=hash([pre,stage===4?'/stage4-proposal':'/stage5-document']);
+              const claim=await get(pre+'claims/'+op),success=await get(pre+'receipts/'+op);
+              const row=success?.data||claim?.data?.row;
+              const res=row?.receipt?.response;
+              const validated=!!res&&res.caseId===id&&row.id===op&&row.hash===hash([op,row.receipt]);
+              const state=claim?.data?.state;
+              item[stage]={started:date((claim?.data?.expires??NaN)-300000),updated:claim?.time,
+               state:['running','unknown','retryable','done','reconcile'].includes(state)?state:'absent',
+               receipt:success?.time,validated,draft:!!res?.draft,proof:!!res?.reviewerIntermediateProof,
+               reviewer:!!res?.reviewerIntermediate?.intermediateConfirmed,qualification:!!res?.qualificationRecord,
+               revision:res?.evidenceRevision!==undefined?String(res.evidenceRevision)===String(rev):undefined,
+               issued:res?.documentIssued===true};
+             }
+            }
+            const ticket=await get('kt134/stage5-recovery/v1/'+id+'/'+rev);
+            const marker=ticket?.data;
+            o.ticket=!!marker;
+            const actors=await sql('SELECT DISTINCT u.user_id FROM kt125_users u JOIN kt126_registry r ON u.organization_id=r.organization_id WHERE r.case_id=? AND u.active=1 AND u.role IN (?,?,?)',[id,'expert','egmaster','administrator']);
+            for(const {user_id:actor} of actors){
+             const saved=await get('kt134/stage5-active/v1/'+hash([id,String(rev),actor]));
+             if(!saved)continue;
+             const {operation,scope}=saved.data;
+             if(hash([id,String(rev),actor,operation])!==scope)continue;
+             const pre=prefix+hash([id,operation])+'/';
+             const op=hash([pre,'/stage5-document']);
+             const claim=await get(pre+'claims/'+op);
+             o.bound=!!claim&&marker?.scope===scope&&marker?.id===op;
+             o.aliasTime=saved.time;
+             if(!claim?.data?.rounds)continue;
+             const partition=hash([id,String(rev),actor,scope,claim.data.rounds]);
+             const key='kt134/stage5-round/v1/'+partition+'/';
+             const keys=await list(key);
+             const claims=keys.filter(x=>x.key.endsWith('/claim'));
+             const types=['author','reviewer'];
+             const rows={time:date(Date.now()),keys:keys.length,claims:claims.length,roles:types.map(r=>claims.filter(f=>f.key.startsWith(key+r+'/')).length),last:[]};
+             for(const role of types){
+              const sorted=claims.filter(f=>f.key.startsWith(key+role+'/')).sort((a,b)=>Number(b.key.split('/').at(-2))-Number(a.key.split('/').at(-2)));
+              for(const entry of sorted.slice(0,4)){
+               const prior=await get(entry.key);
+               const part=entry.key.slice(0,-5);
+               const res=await get(part+'outcomes/'+prior.data.owner);
+               const t=res?.data;
+               const fields=t?.result?.output||[];
+               rows.last.push({role,index:Number(entry.key.split('/').at(-2)),time:prior.time,expires:date(prior.data.expires),received:res?.time,verified:!!t&&t.hash===hash([part,t.owner,t.digest,t.status,t.providerStatus,t.result]),status:t?.providerStatus,complete:t?.result?.status==='completed',calls:fields.filter(x=>x.type==='function_call').length,body:fields.some(x=>x.type==='message')});
+              }
+             }
+             output('Rounds',rows);
+            }
+            o.hasAnyRound=(await list('kt134/stage5-round/v1/')).length>0;
+            const input='kt134/original-review/v2/'+id+'/'+rev+'/';
+            const packs=await list(input+'complete/');
+            o.complete=[];
+            for(const pack of packs){
+             const {time,data}=await get(pack.key);
+             const reviews=data.reviews;
+             o.complete.push({time,digest:hash([pack.key,reviews])===data.digest,docs:reviews.length,roles:['author','reviewer'].map(k=>reviews.reduce((n,r)=>n+r[k].length,0)),coverage:reviews.every(r=>['author','reviewer'].every(k=>r[k].every((v,i)=>v.pageNumber===i+1&&v.status==='reviewed'&&!!v.findings)))});
+            }
+            o.newReceipts=(await list(input+'receipts/')).length;
+            o.word=(await sql('SELECT COUNT(*) AS n FROM kt126_artifacts WHERE case_id=? AND created_at_ms>=?',[id,Date.parse(since)]))[0]?.n;
+           }finally{output('Storage',o)}
+          }
+          async function metrics(){
+           const query='query WorkerCPU($account: String!){viewer{accounts(filter:{accountTag:$account}){workersInvocationsAdaptive(limit:2000,filter:{datetime_geq:"'+since+'",datetime_leq:"'+until+'"}){dimensions{scriptName status datetime} sum{requests errors subrequests} quantiles{cpuTimeP50 durationP50}}}}}';
+           for(const queryText of [query,query.replace(' subrequests','')]){
+            const r=await call(base+'graphql',{query:queryText,variables:{account}}),j=await r.json();
+            if(j.errors?.length)continue;
+            const rows=j.data.viewer.accounts[0].workersInvocationsAdaptive;
+            for(const k of [0,1]){
+             const items=rows.filter(x=>x.dimensions.scriptName===services[k]).sort((a,b)=>a.dimensions.datetime.localeCompare(b.dimensions.datetime));
+             output('Service'+k,{rows:items.length,values:items.slice(-20).map(x=>[x.dimensions.datetime.slice(11,19),x.dimensions.status,x.sum.requests,x.sum.errors,x.sum.subrequests,x.quantiles.cpuTimeP50,x.quantiles.durationP50])});
+            }
+            return;
+           }
+           output('CPU',{access:false});
+          }
+          async function logs(){
+           const q={queryId:crypto.randomUUID(),view:'events',timeframe:{from:Date.parse(since),to:Date.parse(until)},parameters:{datasets:['cloudflare-workers'],filters:[{key:'$workers.scriptName',operation:'eq',type:'string',value:services[1]}],limit:200}};
+           const r=await call(root+'/workers/observability/telemetry/query',q);
+           const raw=await r.json(), items=raw.result?.events?.events||[];
+           const events=[];
+           for(const item of items){
+            const i=item.source||item,w=i.$workers||item.$workers||{},m=i.$metadata||item.$metadata||{};
+            const e5=JSON.stringify(item).includes('stage5-document');
+            if(e5||w.outcome&&w.outcome!=='ok')events.push({t:date(item.timestamp||m.timestamp),e5,outcome:String(w.outcome).replace(/[^a-zA-Z]/g,'').slice(0,30),cpu:+w.cpuTimeMs||undefined,ms:+w.wallTimeMs||undefined,http:+w.event?.response?.status||undefined});
+           }
+           output('Events',{http:r.status,codes:raw.errors?.map(e=>Number(e.code)),count:items.length,events:events.slice(0,45)});
+          }
+          await Promise.all([storage,metrics,logs].map(fn=>fn().catch(()=>output('ReadError',{part:fn.name}))));
+          JS
