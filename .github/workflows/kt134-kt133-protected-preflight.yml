@@ -1,0 +1,277 @@
+name: KT134 automatic draft portal recovery - controlled activation
+'on':
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Reviewed immutable diagnostic commit (full SHA)
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency: wow-public-worker-rollout
+jobs:
+  inspect:
+    if: >-
+      github.repository == 'emilgergov/TPU-Plovdiv-WOW-2.0' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/kt134-339c0bd9-hotlive01' &&
+      github.actor == github.repository_owner && github.run_attempt == '1' &&
+      github.sha == inputs.expected_sha &&
+      github.workflow_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Verify the portal release workflow
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$GITHUB_SHA" && "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" ]]
+          [[ "$GITHUB_ACTOR" == "$GITHUB_REPOSITORY_OWNER" && "$GITHUB_REF" == refs/heads/kt134-339c0bd9-hotlive01 ]]
+      - name: Activate verified portal only, confirm delivery and recover on regression
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          cat > "$RUNNER_TEMP/hot.json" <<'END_FILE'
+          {
+            "staged": {
+              "candidate": "c553aa4b73f6407f07d719352bb0e87fdc2c4d7c",
+              "worker": "tpu-plovdiv-kt134-test",
+              "baseVersion": "ef85c81b-1e90-4b9f-9940-73dfca155e3a",
+              "version": "a36f9e2a-6ab1-4754-bf7e-3bc0e1f955f6",
+              "deployment": "af945692-182e-4fd8-bc37-0f6fdbb9db75",
+              "sha256": "b34bcb12858dcefd0fd9b23683e8c0523af129f630b93eb91feb99b79f923b4e",
+              "modules": 8,
+              "inherited": 8,
+              "traffic": 0,
+              "live": 100
+            },
+            "ref": "kt134-339c0bd9-hotlive01",
+            "prior": [
+              {
+                "module": "28f511c4b8f19b22dd8175392a24ab21dbf2a9b7-KT134_AUTO_VISUAL_DEMO.html",
+                "sha256": "f168d35a7e09be69a47adbc9e249c8613f4b9a10820f2ed7c12d2f2c75da8487"
+              },
+              {
+                "module": "3d9a892f95e9a3ebd0e62b6540ae3b1b55abe1ea-KT134_PROTECTED_INTEGRATION_UI.html",
+                "sha256": "3d9a892f95e9a3ebd0e62b6540ae3b1b55abe1ea21c2dfffe4cd4df1b667f3a0"
+              },
+              {
+                "module": "6e2b9475f6eba9c89418802b2adc2233867d4666-KT134_EMBEDDED_DASHBOARD.html",
+                "sha256": "9103ef3e13d828fca55f29c8c4d19ae7431b47282c2c3d8422c984caeabfa328"
+              },
+              {
+                "module": "8388b03bef223bce91845adfdbcfdba16b8b3b0d-KT134_CINEMATIC_DASHBOARD_PREVIEW.html",
+                "sha256": "c64bf2ef6e78bad8903295146bdf47c2b70ac9cd4a6d6aab91337af22558be38"
+              },
+              {
+                "module": "a9add6473d4f5c0fa45f98f64aabdcbcdbd6cce9-KT134_CINEMATIC_PORTAL_PREVIEW.html",
+                "sha256": "d61d726c680d1a6958c2f70ac715e7cc65c240d83fc90045eea19739d5098ad4"
+              },
+              {
+                "module": "c9916a383270b99525eae70e10dbdaa8bd3bb487-KT134_CINEMATIC_AUTOMATIC_PREVIEW.html",
+                "sha256": "c9916a383270b99525eae70e10dbdaa8bd3bb48770dbfa983e286245efc67ee5"
+              },
+              {
+                "module": "df364b7453dcc9e8a5df4664c7c8651515d5ec1e-KT134_TEST_PROEKT_OTGOVOR_VAZRAZHENIE.docx",
+                "sha256": "9313a3441560472938e98137464b4dd83ec5087d837da421a3d3d70f3fb2e8a9"
+              },
+              {
+                "module": "kt134-kt125-bridge-staging-worker.js",
+                "sha256": "166ce6b4a9c46b80d27dad65b052ec0a91df7118d0e32be14a7e86c2ce69fec0"
+              }
+            ],
+            "modules": [
+              {
+                "module": "28f511c4b8f19b22dd8175392a24ab21dbf2a9b7-KT134_AUTO_VISUAL_DEMO.html",
+                "sha256": "f168d35a7e09be69a47adbc9e249c8613f4b9a10820f2ed7c12d2f2c75da8487"
+              },
+              {
+                "module": "53a67032164f2d48ecd6dc6fe0101faa9adbad6f-KT134_PROTECTED_INTEGRATION_UI.html",
+                "sha256": "53a67032164f2d48ecd6dc6fe0101faa9adbad6f557bca9e9e8f64619c3982af"
+              },
+              {
+                "module": "6e2b9475f6eba9c89418802b2adc2233867d4666-KT134_EMBEDDED_DASHBOARD.html",
+                "sha256": "9103ef3e13d828fca55f29c8c4d19ae7431b47282c2c3d8422c984caeabfa328"
+              },
+              {
+                "module": "8388b03bef223bce91845adfdbcfdba16b8b3b0d-KT134_CINEMATIC_DASHBOARD_PREVIEW.html",
+                "sha256": "c64bf2ef6e78bad8903295146bdf47c2b70ac9cd4a6d6aab91337af22558be38"
+              },
+              {
+                "module": "a9add6473d4f5c0fa45f98f64aabdcbcdbd6cce9-KT134_CINEMATIC_PORTAL_PREVIEW.html",
+                "sha256": "d61d726c680d1a6958c2f70ac715e7cc65c240d83fc90045eea19739d5098ad4"
+              },
+              {
+                "module": "c14fce24a4ce33217ef03dd547e52f00daf3db98-KT134_CINEMATIC_AUTOMATIC_PREVIEW.html",
+                "sha256": "c14fce24a4ce33217ef03dd547e52f00daf3db98bddbf1dd2a4c3aec1f8dfcdd"
+              },
+              {
+                "module": "df364b7453dcc9e8a5df4664c7c8651515d5ec1e-KT134_TEST_PROEKT_OTGOVOR_VAZRAZHENIE.docx",
+                "sha256": "9313a3441560472938e98137464b4dd83ec5087d837da421a3d3d70f3fb2e8a9"
+              },
+              {
+                "module": "kt134-kt125-bridge-staging-worker.js",
+                "sha256": "d5b6d6b3f379df04bc854d1c9a5aaf8d23cdcdc793fb26617927d283787f3722"
+              }
+            ],
+            "dependencies": [
+              {
+                "worker": "tpu-plovdiv-kt134-eg-test",
+                "id": "bc4e5786-fff4-4a8a-9917-bd17366dfc67",
+                "version": "61d4f64c-bbbd-4fb5-9f48-1e6966b0f2e0"
+              },
+              {
+                "worker": "kt133-tpu-plovdiv-kt125-local-auth",
+                "id": "68d86198-531d-4e3b-a165-349a7532dc52",
+                "version": "d189e325-0564-44f4-80ce-2077ef4f70d2"
+              }
+            ]
+          }
+          END_FILE
+          cat > "$RUNNER_TEMP/activate.mjs" <<'END_FILE'
+          import {createHash} from 'node:crypto';
+          import {isDeepStrictEqual as same} from 'node:util';
+          import {readFileSync} from 'node:fs';
+          const env=process.env, ctl=JSON.parse(readFileSync(env.RUNNER_TEMP+'/hot.json'));
+          const {worker,baseVersion:old,version:target,candidate,deployment:previous}=ctl.staged;
+          const base='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/';
+          const origin='https://tpu-plovdiv-kt134-test.emilgergov.workers.dev';
+          const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+          const check=v=>{if(!v)throw Error('check');};
+          const notice=(k,v)=>console.log('::notice title=KT134 '+k+'::'+JSON.stringify(v));
+          const pause=ms=>new Promise(r=>setTimeout(r,ms));
+          const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+          const sort=items=>[...items].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
+          let phase='initial',http=0,live,rollback,failedAt;
+          const attempted=new Set();
+          async function api(path,version){
+           const headers={Authorization:'Bearer '+env.CF_TOKEN};
+           let body;
+           if(version){
+            check(path==='scripts/'+worker+'/deployments'&&[old,target].includes(version)&&!attempted.has(version));
+            check(version===target?attempted.size===0:!!live);
+            attempted.add(version);
+            headers['Content-Type']='application/json';
+            body=JSON.stringify({strategy:'percentage',versions:[{version_id:version,percentage:100}]});
+           }
+           const r=await fetch(base+path,{method:version?'POST':'GET',headers,body,redirect:'error',signal:AbortSignal.timeout(45000)});
+           http=r.status;
+           const data=await r.json();check(r.ok&&data.success);
+           return data.result;
+          }
+          async function current(name=worker){
+           const d=(await api('scripts/'+name+'/deployments')).deployments[0];
+           check(uuid.test(d.id)&&d.versions.length===1&&d.versions[0].percentage===100);
+           return {id:d.id,version:d.versions[0].version_id};
+          }
+          async function load(id,expected){
+           const v=await api('workers/'+worker+'/versions/'+id+'?include=modules');
+           check(v.id===id&&v.modules.length===8&&v.bindings.length===8);
+           check(same(sort(v.modules).map(m=>({module:m.name,sha256:sha(Buffer.from(m.content_base64,'base64'))})),expected));
+           return v;
+          }
+          async function deps(){
+           for(const x of ctl.dependencies)check(same(await current(x.worker),{id:x.id,version:x.version}));
+          }
+          async function change(from,to){
+           check(same(await current(),from));
+           let received;
+           try{received=await api('scripts/'+worker+'/deployments',to);}
+           catch{/* A lost POST acknowledgment never triggers a second submission. */}
+           for(const ms of [0,1500,3000,6000,10000,15000]){
+            if(ms)await pause(ms);
+            let d;
+            try{d=await current();}catch{continue;}
+            if(d.version===to&&d.id!==from.id){
+             check(!received?.id||received.id===d.id);return d;
+            }
+            check(same(d,from));
+           }
+           throw Error('unconfirmed');
+          }
+          async function probes(expected){
+           const results=[];
+           const moduleHash=s=>{const parts=s.match(/<script type="module">[\s\S]*?<\/script>/g);return parts?.length===1?sha(parts[0]):null;};
+           for(const [name,path,value] of [
+            ['cinematic','/kt134/final-test?preview=cinematic','KT134_CINEMATIC_AUTOMATIC_PREVIEW.html'],
+            ['automatic','/kt134/final-test','KT134_PROTECTED_INTEGRATION_UI.html'],
+            ['session','/kt134/automatic/draft-events',401],
+            ['binding','/kt134/automatic-health',200],['journal','/kt134/health',200]
+           ]){
+            const session=name==='session',ui=typeof value==='string';
+            const module=ui?expected.modules.find(m=>m.name.endsWith('-'+value)):null;
+            const text=ui?Buffer.from(module.content_base64,'base64').toString('utf8'):null;
+            let status=0,ok=false,exact=false;
+            for(const ms of [0,3000,6000,12000,15000]){
+             if(ms)await pause(ms);
+             try{
+              const options={cache:'no-store',redirect:'manual',credentials:'omit',signal:AbortSignal.timeout(12000)};
+              if(session)Object.assign(options,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
+               body:JSON.stringify({caseId:'not-a-case'})});
+              const r=await fetch(origin+path,options);
+              status=r.status;
+              if(ui){
+               const result=await r.text();
+               exact=sha(result)===sha(text);
+               ok=status===200&&/no-store/i.test(r.headers.get('cache-control'))&&
+                (exact||!!moduleHash(text)&&moduleHash(result)===moduleHash(text));
+              }else{
+               const j=await r.json();
+               ok=status===value&&(session?j.error==='KT125_LOGIN_REQUIRED':
+                name==='binding'?j.ready===true&&j.nativeKt125Service===true&&j.egServerSecretConfigured===true&&j.expertFinalApprovalAutomatic===false:
+                 j.ready===true&&j.bindings?.BUCKET===true&&j.bindings?.DB===true);
+              }
+              if(ok)break;
+             }catch{}
+            }
+            results.push({name,status,ok,...(ui?{exact}:{})});
+           }
+           return results;
+          }
+          let baseline;
+          try{
+           check(worker==='tpu-plovdiv-kt134-test'&&uuid.test(old)&&uuid.test(target)&&old!==target&&uuid.test(previous));
+           check(env.GITHUB_ACTOR==='emilgergov'&&env.CF_TOKEN&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_SHA===env.GITHUB_WORKFLOW_SHA&&
+            env.GITHUB_REF==='refs/heads/'+ctl.ref&&env.GITHUB_EVENT_NAME==='workflow_dispatch');
+           phase='dependencies';
+           await deps();
+           phase='prior and staged digests';
+           baseline=await load(old,ctl.prior);
+           const staged=await load(target,ctl.modules);
+           check(same(sort(baseline.bindings),sort(staged.bindings)));
+           for(const k of ['limits','compatibility_date','compatibility_flags','main_module','usage_model'])check(same(staged[k],baseline[k]));
+           const prior={id:previous,version:old};
+           check(same(await current(),prior));
+           notice('Recovery',{candidate,prior,target});
+           phase='activate';
+           live=await change(prior,target);
+           notice('Active',live);
+           phase='acceptance';
+           const results=await probes(staged);
+           notice('Hotfix checks',results);
+           check(results.every(r=>r.ok));
+           phase='confirm';
+           await deps();check(same(await current(),live));
+           notice('Verified release',{candidate,...live,percent:100,sha256:ctl.staged.sha256,deps:ctl.dependencies.length});
+          }catch{
+           failedAt=phase;
+           notice('Switch issue',{failedAt,http,writes:attempted.size});
+           if(live){
+            try{
+             phase='rollback';
+             rollback=await change(live,old);
+             notice('Rollback',rollback);
+             const checks=await probes(baseline);
+             notice('Restored checks',checks);
+            }catch{notice('Recovery status',{rollback:!!rollback});}
+           }
+           process.exitCode=1;
+          }
+          END_FILE
+          node "$RUNNER_TEMP/activate.mjs" 2>/dev/null
