@@ -1,0 +1,33 @@
+name: KT134 EG route read-only comparison
+on:
+  push:
+    paths:
+      - '.github/workflows/kt134-eg-route-diff.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          const base='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/workers/tpu-plovdiv-kt134-test/versions/';
+          const ids=['6949aff2-57c4-44dd-a581-9c7b2a6aae77','64803bf7-3e91-466d-a559-9bb3c00c7bbc'];
+          const markers=['KT80EGSession','stage4-proposal','KT134_EG_ACCESS_TOKEN','KT133_CLASSIC','KT134_EG_NATIVE','firstPassword','/module/','/api/eg','hasAccess','preview=cinematic'];
+          for(const id of ids){
+            const r=await fetch(base+id+'?include=modules',{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
+            console.log('version',id,'HTTP',r.status);
+            if(!r.ok)process.exit(1);
+            const j=(await r.json()).result;
+            const m=j.modules.find(x=>x.name===j.main_module);
+            if(!m)throw Error('main module absent');
+            console.log('module fields',Object.keys(m));
+            let s=m.content??m.data??m.source??'';
+            if(typeof s!=='string')throw Error('unexpected content');
+            if(!s.includes('KT134')&&/^[A-Za-z0-9+/=\s]+$/.test(s))s=Buffer.from(s,'base64').toString('utf8');
+            console.log('length',s.length);
+            for(const k of markers)console.log(k,s.split(k).length-1);
+          }
+          JS
