@@ -1,0 +1,35 @@
+name: KT134 EG route read-only comparison
+on:
+  push:
+    paths:
+      - '.github/workflows/kt134-eg-route-diff-decoded.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          const base='https://api.cloudflare.com/client/v4/accounts/90df5489417e4b53179a852c446aeed1/workers/workers/tpu-plovdiv-kt134-test/versions/';
+          const ids=['6949aff2-57c4-44dd-a581-9c7b2a6aae77','64803bf7-3e91-466d-a559-9bb3c00c7bbc'];
+          const markers=['KT80EGSession','stage4-proposal','KT134_EG_ACCESS_TOKEN','KT133_CLASSIC','KT134_EG_NATIVE','firstPassword','/module/','/api/eg','hasAccess','preview=cinematic'];
+          const sources=[];
+          for(const id of ids){
+            const r=await fetch(base+id+'?include=modules',{headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
+            console.log('version',id,'HTTP',r.status);
+            if(!r.ok)process.exit(1);
+            const j=(await r.json()).result;
+            const m=j.modules.find(x=>x.name===j.main_module);
+            if(!m)throw Error('main module absent');
+            console.log('module fields',Object.keys(m));
+            let s=Buffer.from(m.content_base64,'base64').toString('utf8'); if(!s.length)throw Error('empty module');
+            if(typeof s!=='string')throw Error('unexpected content');
+            if(!s.includes('KT134')&&/^[A-Za-z0-9+/=\s]+$/.test(s))s=Buffer.from(s,'base64').toString('utf8');
+            sources.push(s); console.log('length',s.length);
+            for(const k of markers)console.log(k,s.split(k).length-1);
+          }
+          const [a,b]=sources.map(s=>s.split('\n')); const counts=new Map(); for(const line of a)counts.set(line,(counts.get(line)||0)+1); const added=[]; for(const line of b){const n=counts.get(line)||0;if(n)counts.set(line,n-1);else added.push(line);} console.log('added lines',added.length); for(const k of markers)console.log('added marker',k,added.filter(l=>l.includes(k)).length);
+          JS
